@@ -13,6 +13,14 @@ import androidx.camera.core.*
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.camera.view.transform.ImageProxyTransformFactory
+import androidx.camera.view.transform.CoordinateTransform
+import android.graphics.RectF
+import com.google.mlkit.vision.barcode.common.Barcode
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -371,11 +379,16 @@ fun validateConfig(configs: List<SlotConfig>): String? {
 }
 
 @Composable
+@androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class, androidx.camera.view.TransformExperimental::class)
 fun Scanner(ocr: Boolean, onRead: (String) -> Unit) {
     val c = LocalContext.current
     var locked by remember { mutableStateOf(false) }
     var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var analysisUseCase by remember { mutableStateOf<ImageAnalysis?>(null) }
+    val scanner = remember { BarcodeScanning.getClient() }
+    val executor = remember { Executors.newSingleThreadExecutor() }
+    DisposableEffect(Unit) { onDispose { analysisUseCase?.clearAnalyzer(); cameraProvider?.unbindAll(); scanner.close(); executor.shutdown() } }
+    Box(Modifier.fillMaxSize()) {
     AndroidView(factory = { ctx ->
         PreviewView(ctx).also { pv ->
             val f = ProcessCameraProvider.getInstance(ctx)
@@ -384,21 +397,46 @@ fun Scanner(ocr: Boolean, onRead: (String) -> Unit) {
                 val preview = Preview.Builder().build().also { it.setSurfaceProvider(pv.surfaceProvider) }
                 val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
                 analysisUseCase = analysis
-                val exec = Executors.newSingleThreadExecutor()
+                val exec = executor
                 analysis.setAnalyzer(exec) { proxy ->
                     if (locked) { proxy.close(); return@setAnalyzer }
                     val img = proxy.image ?: run { proxy.close(); return@setAnalyzer }
                     val input = InputImage.fromMediaImage(img, proxy.imageInfo.rotationDegrees)
                     if (!ocr) {
-                        BarcodeScanning.getClient().process(input).addOnSuccessListener { bs -> bs.firstOrNull()?.rawValue?.let { locked = true; vibrate(c); ContextCompat.getMainExecutor(ctx).execute { onRead(it) }; try { cameraProvider?.unbindAll() } catch (e: Exception) { e.printStackTrace() } } }.addOnCompleteListener { proxy.close() }
+                        scanner.process(input).addOnSuccessListener { bs ->
+                            val target = pv.outputTransform
+                            val source = ImageProxyTransformFactory().apply { setUsingRotationDegrees(true); setUsingCropRect(false) }.getOutputTransform(proxy)
+                            val candidates = if (target == null) emptyList() else bs.filter { barcode ->
+                                val bounds = barcode.boundingBox ?: return@filter false
+                                val rect = RectF(bounds)
+                                CoordinateTransform(source, target).mapRect(rect)
+                                rect.left >= pv.width * 0.05f && rect.right <= pv.width * 0.95f && rect.top >= pv.height * 0.36f && rect.bottom <= pv.height * 0.64f
+                            }
+                            candidates.singleOrNull()?.rawValue?.let { locked = true; vibrate(c); ContextCompat.getMainExecutor(ctx).execute { onRead(it) }; try { cameraProvider?.unbindAll() } catch (e: Exception) { e.printStackTrace() } } }.addOnCompleteListener { proxy.close() }
                     } else {
                         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input).addOnSuccessListener { t -> Regex("\\d{8,}").findAll(t.text.replace(" ", "")).firstOrNull()?.value?.let { locked = true; vibrate(c); ContextCompat.getMainExecutor(ctx).execute { onRead(it) }; try { cameraProvider?.unbindAll() } catch (e: Exception) { e.printStackTrace() } } }.addOnCompleteListener { proxy.close() }
                     }
                 }
-                provider.unbindAll(); provider.bindToLifecycle(ctx as ComponentActivity, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                pv.post {
+                    val viewport = pv.viewPort
+                    if (!executor.isShutdown && viewport != null) {
+                        provider.unbindAll()
+                        provider.bindToLifecycle(ctx as ComponentActivity, CameraSelector.DEFAULT_BACK_CAMERA, UseCaseGroup.Builder().setViewPort(viewport).addUseCase(preview).addUseCase(analysis).build())
+                    }
+                }
             }, ContextCompat.getMainExecutor(ctx))
         }
     }, modifier = Modifier.fillMaxSize())
+    if (!ocr) Canvas(Modifier.fillMaxSize()) {
+        val x = size.width * 0.05f; val y = size.height * 0.36f; val w = size.width * 0.90f; val h = size.height * 0.28f
+        val shade = Color.Black.copy(alpha = 0.65f)
+        drawRect(shade, size = Size(size.width, y))
+        drawRect(shade, topLeft = Offset(0f, y+h), size = Size(size.width, size.height-y-h))
+        drawRect(shade, topLeft = Offset(0f,y), size = Size(x,h))
+        drawRect(shade, topLeft = Offset(x+w,y), size = Size(x,h))
+        drawRect(Color.Green, topLeft = Offset(x,y), size = Size(w,h), style = Stroke(3.dp.toPx()))
+    }
+    }
 }
 
 fun vibrate(c: Context) {
