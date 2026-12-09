@@ -41,10 +41,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            permission.launch(Manifest.permission.CAMERA)
-        }
-        setContent { App() }
+        
+        setContent { CloudConnectionTest() }
     }
 }
 
