@@ -13,6 +13,7 @@ import com.google.firebase.firestore.Source
 @Composable
 fun CloudConnectionTest() {
     val auth = remember { FirebaseAuth.getInstance() }
+    var signedIn by remember { mutableStateOf(auth.currentUser != null) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var establishment by remember { mutableStateOf("") }
@@ -37,19 +38,19 @@ fun CloudConnectionTest() {
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("PAKAY TEST", style = MaterialTheme.typography.headlineMedium)
             Text("Prueba de conexión · Sin gestión de paquetes")
-            if (auth.currentUser == null && establishment.isEmpty()) {
+            if (!signedIn) {
                 OutlinedTextField(email, { email = it }, label = { Text("Correo electrónico") }, singleLine = true)
                 OutlinedTextField(password, { password = it }, label = { Text("Contraseña") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
                 Button(onClick = {
                     busy = true
                     auth.signInWithEmailAndPassword(email.trim(), password)
-                        .addOnSuccessListener { password = ""; verify() }
+                        .addOnSuccessListener { password = ""; signedIn = true; verify() }
                         .addOnFailureListener { busy = false; status = "No se pudo iniciar sesión. Revisa los datos y la conexión." }
                 }, enabled = !busy && email.isNotBlank() && password.isNotBlank()) { Text("INICIAR SESIÓN") }
             } else {
                 Text(establishment)
                 Button(onClick = { verify() }, enabled = !busy) { Text("COMPROBAR CONEXIÓN") }
-                OutlinedButton(onClick = { auth.signOut(); establishment = ""; status = ""; password = "" }, enabled = !busy) { Text("CERRAR SESIÓN") }
+                OutlinedButton(onClick = { auth.signOut(); signedIn = false; establishment = ""; status = ""; password = "" }, enabled = !busy) { Text("CERRAR SESIÓN") }
             }
             if (busy) CircularProgressIndicator()
             Text(status)
