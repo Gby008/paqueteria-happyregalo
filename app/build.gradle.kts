@@ -19,11 +19,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.happyregalo.paqueteria"
+        applicationId = "com.happyregalo.paqueteria.test"
         minSdk = 26
         targetSdk = 35
         versionCode = 3
-        versionName = "1.2"
+        versionName = "2.0-test"
     }
 
     buildFeatures {
