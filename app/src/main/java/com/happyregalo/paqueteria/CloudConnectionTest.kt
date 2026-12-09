@@ -12,6 +12,15 @@ import com.google.firebase.firestore.Source
 
 @Composable
 fun CloudConnectionTest() {
+    var scan by remember { mutableStateOf(false) }
+    var scanned by remember { mutableStateOf("") }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val permission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted -> scan = granted }
+    if (scan) {
+        androidx.activity.compose.BackHandler { scan = false }
+        Scanner(false) { scanned = it; scan = false }
+        return
+    }
     val auth = remember { FirebaseAuth.getInstance() }
     var signedIn by remember { mutableStateOf(auth.currentUser != null) }
     var email by remember { mutableStateOf("") }
@@ -49,6 +58,8 @@ fun CloudConnectionTest() {
                 }, enabled = !busy && email.isNotBlank() && password.isNotBlank()) { Text("INICIAR SESIÓN") }
             } else {
                 Text(establishment)
+                Button(onClick = { permission.launch(android.Manifest.permission.CAMERA) }) { Text("PROBAR LECTOR") }
+                if (scanned.isNotEmpty()) { Text("Código leído: $scanned"); Text("Código corto: ${shortPackageCode(scanned)}") }
                 Button(onClick = { verify() }, enabled = !busy) { Text("COMPROBAR CONEXIÓN") }
                 OutlinedButton(onClick = { auth.signOut(); signedIn = false; establishment = ""; status = ""; password = "" }, enabled = !busy) { Text("CERRAR SESIÓN") }
             }
