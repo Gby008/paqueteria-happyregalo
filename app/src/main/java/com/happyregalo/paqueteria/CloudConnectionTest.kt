@@ -45,7 +45,7 @@ fun CloudConnectionTest() {
                     busy = true
                     auth.signInWithEmailAndPassword(email.trim(), password)
                         .addOnSuccessListener { password = ""; signedIn = true; verify() }
-                        .addOnFailureListener { busy = false; status = "No se pudo iniciar sesión. Revisa los datos y la conexión." }
+                        .addOnFailureListener { busy = false; status = "Error de acceso: " + ((it as? com.google.firebase.auth.FirebaseAuthException)?.errorCode ?: it.javaClass.simpleName) }
                 }, enabled = !busy && email.isNotBlank() && password.isNotBlank()) { Text("INICIAR SESIÓN") }
             } else {
                 Text(establishment)
