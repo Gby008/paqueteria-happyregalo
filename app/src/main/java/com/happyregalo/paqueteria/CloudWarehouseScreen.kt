@@ -59,10 +59,10 @@ fun CloudWarehouseScreen(back: () -> Unit) {
         LazyColumn(Modifier.weight(1f)) {
             items(packages.filter { p ->
                 val id = p["shipmentId"].toString()
-                query.isBlank() || id.contains(query.trim(), true) || p["shortCode"].toString() == query.trim()
+                query.isBlank() || id.contains(query.trim(), true) || shortPackageCode(id) == query.trim().uppercase()
             }.sortedBy { it["location"].toString() }) { p ->
                 OutlinedButton({ selected = p; destination = "" }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(p["location"].toString() + " · " + p["shortCode"] + " · " + p["shipmentId"])
+                    Text(p["location"].toString() + " · " + shortPackageCode(p["shipmentId"].toString()) + " · " + p["shipmentId"])
                 }
             }
         }
