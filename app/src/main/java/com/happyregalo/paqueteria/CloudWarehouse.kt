@@ -20,6 +20,7 @@ class CloudWarehouse(establishment: String = "happyregalo") {
     }
 
     fun read() = ref.get(Source.SERVER)
+    fun observe(listener: (com.google.firebase.firestore.DocumentSnapshot?, com.google.firebase.firestore.FirebaseFirestoreException?) -> Unit) = ref.addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snapshot, error -> listener(snapshot, error) }
 
     fun enter(raw: String, size: Int) = db.runTransaction { tx ->
         require(size in 1..4)
