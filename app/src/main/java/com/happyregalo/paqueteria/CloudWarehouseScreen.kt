@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 
 @Composable
 fun CloudWarehouseScreen(back: () -> Unit) {
+    var screen by remember { mutableStateOf("home") }
     val warehouse = remember { CloudWarehouse() }
     var packages by remember { mutableStateOf<List<Map<*, *>>>(emptyList()) }
     var code by remember { mutableStateOf("") }
@@ -46,14 +47,23 @@ fun CloudWarehouseScreen(back: () -> Unit) {
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { scanning = it }
     LaunchedEffect(Unit) { refresh() }
-    BackHandler { if (scanning) scanning = false else if (!busy) back() }
+    BackHandler { if (scanning) scanning = false else if (!busy) { if (screen == "home") back() else screen = "home" } }
     if (scanning) {
         Scanner(false) { code = it; scanning = false }
         return
     }
+    if (screen == "home") {
+        Column(Modifier.fillMaxSize().systemBarsPadding().padding(20.dp)) {
+            Text("PAKAY 2.0 · PRUEBAS", color = Green)
+            Box(Modifier.weight(1f)) { Home { screen = it } }
+            TextButton(back, Modifier.fillMaxWidth()) { Text("CUENTA") }
+        }
+        return
+    }
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("ALMACÉN PILOTO", style = MaterialTheme.typography.headlineSmall)
+        Text(when(screen) { "entry" -> "ENTRADA"; "find" -> "LOCALIZAR"; "config" -> "CONFIGURACIÓN"; else -> "ALMACÉN" }, style = MaterialTheme.typography.headlineSmall, color = Green)
         Text("Solo paquetes de prueba · Firebase")
+        if (screen == "entry") {
         OutlinedTextField(code, { code = it }, label = { Text("Código de entrada") }, singleLine = true, modifier = Modifier.fillMaxWidth(), enabled = !busy)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button({ permission.launch(android.Manifest.permission.CAMERA) }, enabled = !busy) { Text("ESCANEAR") }
@@ -62,22 +72,25 @@ fun CloudWarehouseScreen(back: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             (1..4).forEach { n -> FilterChip(selected = size == n, onClick = { size = n }, label = { Text("T$n") }) }
         }
-        OutlinedTextField(query, { query = it }, label = { Text("Localizar por código o seis cifras") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        }
+        if (screen == "config") Text("Almacén piloto: A30 · B20 · C12 · D6. Configuración editable pendiente.")
+        if (screen == "find") OutlinedTextField(query, { query = it }, label = { Text("Localizar por código o seis cifras") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         Text(message)
-        LazyColumn(Modifier.weight(1f)) {
+        if (screen == "find" || screen == "store") LazyColumn(Modifier.weight(1f)) {
             items(packages.filter { p ->
                 val id = p["shipmentId"].toString()
-                query.isBlank() || id.contains(query.trim(), true) || shortPackageCode(id) == query.trim().uppercase()
+                screen == "store" || query.isBlank() || id.contains(query.trim(), true) || shortPackageCode(id) == query.trim().uppercase()
             }.sortedBy { it["location"].toString() }) { p ->
                 OutlinedButton({ selected = p; destination = "" }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Text(p["location"].toString() + " · " + shortPackageCode(p["shipmentId"].toString()) + " · " + p["shipmentId"])
                 }
             }
         }
+        if (screen == "entry" || screen == "config") Spacer(Modifier.weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button({ refresh() }, enabled = !busy) { Text("ACTUALIZAR") }
-            OutlinedButton(back, enabled = !busy) { Text("VOLVER") }
+            OutlinedButton({ screen = "home"; query = ""; message = "" }, enabled = !busy) { Text("VOLVER") }
         }
     }
     duplicateLocation?.let { location ->
