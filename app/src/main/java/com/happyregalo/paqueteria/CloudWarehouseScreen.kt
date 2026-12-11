@@ -19,6 +19,7 @@ fun CloudWarehouseScreen(back: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var destination by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<Map<*, *>?>(null) }
+    var duplicateLocation by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
@@ -32,7 +33,15 @@ fun CloudWarehouseScreen(back: () -> Unit) {
     }
     fun execute(task: com.google.android.gms.tasks.Task<String>) {
         busy = true
-        task.addOnSuccessListener { message = "Operación confirmada: $it"; selected = null; code = ""; refresh() }
+        task.addOnSuccessListener { result ->
+            if (result.startsWith("DUPLICADO:")) {
+                duplicateLocation = result.removePrefix("DUPLICADO:")
+                message = "Paquete ya registrado"
+                busy = false
+            } else {
+                message = "Operación confirmada: $result"; selected = null; code = ""; refresh()
+            }
+        }
             .addOnFailureListener { message = "Operación no confirmada: " + it.message; busy = false }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { scanning = it }
@@ -70,6 +79,12 @@ fun CloudWarehouseScreen(back: () -> Unit) {
             Button({ refresh() }, enabled = !busy) { Text("ACTUALIZAR") }
             OutlinedButton(back, enabled = !busy) { Text("VOLVER") }
         }
+    }
+    duplicateLocation?.let { location ->
+        AlertDialog(onDismissRequest = { duplicateLocation = null },
+            title = { Text("PAQUETE YA REGISTRADO", color = androidx.compose.ui.graphics.Color.Red) },
+            text = { Text("Este paquete ya está en el almacén.\nUbicación actual: $location\nNo se ha creado otra entrada.") },
+            confirmButton = { TextButton({ duplicateLocation = null; code = ""; refresh() }) { Text("ACEPTAR") } })
     }
     selected?.let { p ->
         AlertDialog(onDismissRequest = { if (!busy) selected = null }, title = { Text("Ubicación " + p["location"]) },
