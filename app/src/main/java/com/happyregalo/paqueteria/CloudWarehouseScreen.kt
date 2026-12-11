@@ -46,6 +46,16 @@ fun CloudWarehouseScreen(back: () -> Unit) {
             .addOnFailureListener { message = "Operación no confirmada: " + it.message; busy = false }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { scanning = it }
+    var online by remember { mutableStateOf(false) }
+    DisposableEffect(warehouse) {
+        val registration = warehouse.observe { doc, error ->
+            online = error == null && doc != null && !doc.metadata.isFromCache && !doc.metadata.hasPendingWrites()
+            if (online && doc != null) {
+                packages = (doc.get("packages") as? Map<*, *>)?.values?.mapNotNull { it as? Map<*, *> } ?: emptyList()
+            }
+        }
+        onDispose { registration.remove() }
+    }
     LaunchedEffect(Unit) { refresh() }
     BackHandler { if (scanning) scanning = false else if (!busy) { if (screen == "home") back() else screen = "home" } }
     if (scanning) {
@@ -62,12 +72,12 @@ fun CloudWarehouseScreen(back: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(when(screen) { "entry" -> "ENTRADA"; "find" -> "LOCALIZAR"; "config" -> "CONFIGURACIÓN"; else -> "ALMACÉN" }, style = MaterialTheme.typography.headlineSmall, color = Green)
-        Text("Solo paquetes de prueba · Firebase")
+        Text(if (online) "Almacén de pruebas · Conectado" else "Sin confirmación del servidor · Solo consulta", color = if (online) Green else androidx.compose.ui.graphics.Color.Red)
         if (screen == "entry") {
         OutlinedTextField(code, { code = it }, label = { Text("Código de entrada") }, singleLine = true, modifier = Modifier.fillMaxWidth(), enabled = !busy)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button({ permission.launch(android.Manifest.permission.CAMERA) }, enabled = !busy) { Text("ESCANEAR") }
-            Button({ execute(warehouse.enter(code, size)) }, enabled = !busy && code.isNotBlank()) { Text("ENTRADA") }
+            Button({ execute(warehouse.enter(code, size)) }, enabled = online && !busy && code.isNotBlank()) { Text("ENTRADA") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             (1..4).forEach { n -> FilterChip(selected = size == n, onClick = { size = n }, label = { Text("T$n") }) }
@@ -102,7 +112,7 @@ fun CloudWarehouseScreen(back: () -> Unit) {
     selected?.let { p ->
         AlertDialog(onDismissRequest = { if (!busy) selected = null }, title = { Text("Ubicación " + p["location"]) },
             text = { Column { Text(p["shipmentId"].toString()); OutlinedTextField(destination, { destination = it.uppercase() }, label = { Text("Nueva ubicación") }) } },
-            confirmButton = { TextButton({ execute(warehouse.move(p["shipmentId"].toString(), destination.trim())) }, enabled = !busy && destination.isNotBlank()) { Text("MOVER") } },
-            dismissButton = { TextButton({ execute(warehouse.deliver(p["shipmentId"].toString())) }, enabled = !busy) { Text("ENTREGADO") } })
+            confirmButton = { TextButton({ execute(warehouse.move(p["shipmentId"].toString(), destination.trim())) }, enabled = online && !busy && destination.isNotBlank()) { Text("MOVER") } },
+            dismissButton = { TextButton({ execute(warehouse.deliver(p["shipmentId"].toString())) }, enabled = online && !busy) { Text("ENTREGADO") } })
     }
 }
