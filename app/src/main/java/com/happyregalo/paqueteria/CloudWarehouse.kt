@@ -26,7 +26,7 @@ class CloudWarehouse(establishment: String = "happyregalo") {
         val code = raw.trim().replace(" ", "").uppercase(java.util.Locale.ROOT)
         require(code.isNotBlank() && code.length <= 256)
         val packages = inventory(tx.get(ref).data)
-        require(!packages.containsKey(code)) { "Paquete ya registrado" }
+        packages[code]?.let { return@runTransaction "DUPLICADO:" + it["location"].toString() }
         require(packages.size < 300) { "Límite del almacén piloto" }
         val prefix = listOf("A", "B", "C", "D")[size - 1]
         val count = listOf(30, 20, 12, 6)[size - 1]
