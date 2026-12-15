@@ -6,113 +6,186 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 
 @Composable
 fun CloudWarehouseScreen(back: () -> Unit) {
-    var screen by remember { mutableStateOf("home") }
     val warehouse = remember { CloudWarehouse() }
+    var screen by remember { mutableStateOf("home") }
     var packages by remember { mutableStateOf<List<Map<*, *>>>(emptyList()) }
+    var online by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
-    var destination by remember { mutableStateOf("") }
-    var selected by remember { mutableStateOf<Map<*, *>?>(null) }
-    var duplicateLocation by remember { mutableStateOf<String?>(null) }
-    var message by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var scanning by remember { mutableStateOf(false) }
     var size by remember { mutableStateOf(1) }
-    fun refresh() {
-        busy = true
-        warehouse.read().addOnSuccessListener { doc ->
-            packages = (doc.get("packages") as? Map<*, *>)?.values?.mapNotNull { it as? Map<*, *> } ?: emptyList()
-            busy = false
-        }.addOnFailureListener { message = "Error de lectura: " + it.message; busy = false }
+    var selectedId by remember { mutableStateOf("") }
+    var destination by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var duplicate by remember { mutableStateOf<String?>(null) }
+    var confirm by remember { mutableStateOf("") }
+    var scanMode by remember { mutableStateOf("") }
+    var matches by remember { mutableStateOf<List<String>>(emptyList()) }
+    fun id(p: Map<*, *>) = p["shipmentId"].toString()
+    fun loc(p: Map<*, *>) = p["location"].toString()
+    fun normalize(s: String) = s.trim().replace(" ", "").uppercase(java.util.Locale.ROOT)
+    fun free(n: Int): String? {
+        val used = packages.map { loc(it) }.toSet()
+        return (1..listOf(30,20,12,6)[n-1]).map { listOf("A","B","C","D")[n-1] + it.toString().padStart(2,'0') }.firstOrNull { it !in used }
     }
-    fun execute(task: com.google.android.gms.tasks.Task<String>) {
+    fun go(s: String) { screen = s; message = ""; confirm = "" }
+    fun search(raw: String) {
+        val q = normalize(raw)
+        val exact = packages.filter { id(it) == q }
+        val hits = if (q.isBlank()) emptyList() else exact.ifEmpty { packages.filter { id(it).endsWith(q) || shortPackageCode(id(it)) == q } }
+        matches = hits.map { id(it) }
+        if (hits.size == 1) { selectedId = id(hits[0]); go("result") }
+        else message = if (hits.isEmpty()) "No encontrado" else "Hay ${hits.size} coincidencias. Selecciona el paquete."
+    }
+    fun entryRead(raw: String) {
+        code = normalize(raw)
+        val existing = packages.firstOrNull { id(it) == code }
+        if (existing != null) { duplicate = loc(existing); go("entry") } else go("size")
+    }
+    fun execute(task: com.google.android.gms.tasks.Task<String>, success: (String) -> Unit) {
         busy = true
         task.addOnSuccessListener { result ->
-            if (result.startsWith("DUPLICADO:")) {
-                duplicateLocation = result.removePrefix("DUPLICADO:")
-                message = "Paquete ya registrado"
-                busy = false
-            } else {
-                message = "Operación confirmada: $result"; selected = null; code = ""; refresh()
-            }
-        }
-            .addOnFailureListener { message = "Operación no confirmada: " + it.message; busy = false }
+            busy = false
+            if (result.startsWith("DUPLICADO:")) { duplicate = result.removePrefix("DUPLICADO:"); go("entry") }
+            else success(result)
+        }.addOnFailureListener { busy = false; message = "Operación no confirmada: " + it.message }
     }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { scanning = it }
-    var online by remember { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) screen = "scan" else message = "Permiso de cámara necesario"
+    }
+    fun scan(mode: String) { scanMode = mode; permission.launch(android.Manifest.permission.CAMERA) }
     DisposableEffect(warehouse) {
         val registration = warehouse.observe { doc, error ->
             online = error == null && doc != null && !doc.metadata.isFromCache && !doc.metadata.hasPendingWrites()
-            if (online && doc != null) {
-                packages = (doc.get("packages") as? Map<*, *>)?.values?.mapNotNull { it as? Map<*, *> } ?: emptyList()
-            }
+            if (online && doc != null) packages = (doc.get("packages") as? Map<*, *>)?.values?.mapNotNull { it as? Map<*, *> } ?: emptyList()
         }
         onDispose { registration.remove() }
     }
-    LaunchedEffect(Unit) { refresh() }
-    BackHandler { if (scanning) scanning = false else if (!busy) { if (screen == "home") back() else screen = "home" } }
-    if (scanning) {
-        Scanner(false) { code = it; scanning = false }
-        return
-    }
-    if (screen == "home") {
-        Column(Modifier.fillMaxSize().systemBarsPadding().padding(20.dp)) {
-            Text("PAKAY 2.0 · PRUEBAS", color = Green)
-            Box(Modifier.weight(1f)) { Home { screen = it } }
-            TextButton(back, Modifier.fillMaxWidth()) { Text("CUENTA") }
-        }
-        return
-    }
-    Column(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(when(screen) { "entry" -> "ENTRADA"; "find" -> "LOCALIZAR"; "config" -> "CONFIGURACIÓN"; else -> "ALMACÉN" }, style = MaterialTheme.typography.headlineSmall, color = Green)
-        Text(if (online) "Almacén de pruebas · Conectado" else "Sin confirmación del servidor · Solo consulta", color = if (online) Green else androidx.compose.ui.graphics.Color.Red)
-        if (screen == "entry") {
-        OutlinedTextField(code, { code = it }, label = { Text("Código de entrada") }, singleLine = true, modifier = Modifier.fillMaxWidth(), enabled = !busy)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ permission.launch(android.Manifest.permission.CAMERA) }, enabled = !busy) { Text("ESCANEAR") }
-            Button({ execute(warehouse.enter(code, size)) }, enabled = online && !busy && code.isNotBlank()) { Text("ENTRADA") }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            (1..4).forEach { n -> FilterChip(selected = size == n, onClick = { size = n }, label = { Text("T$n") }) }
-        }
-        }
-        if (screen == "config") Text("Almacén piloto: A30 · B20 · C12 · D6. Configuración editable pendiente.")
-        if (screen == "find") OutlinedTextField(query, { query = it }, label = { Text("Localizar por código o seis cifras") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Text(message)
-        if (screen == "find" || screen == "store") LazyColumn(Modifier.weight(1f)) {
-            items(packages.filter { p ->
-                val id = p["shipmentId"].toString()
-                screen == "store" || query.isBlank() || id.contains(query.trim(), true) || shortPackageCode(id) == query.trim().uppercase()
-            }.sortedBy { it["location"].toString() }) { p ->
-                OutlinedButton({ selected = p; destination = "" }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(p["location"].toString() + " · " + shortPackageCode(p["shipmentId"].toString()) + " · " + p["shipmentId"])
+    BackHandler { if (!busy) { if (screen == "home") back() else go(if (screen == "scan") { if (scanMode == "entry") "entry" else "find" } else "home") } }
+    val selected = packages.firstOrNull { id(it) == selectedId }
+    MaterialTheme(colorScheme = lightColorScheme(primary = Green, secondary = Magenta)) {
+        Surface(Modifier.fillMaxSize()) {
+            if (screen == "scan") {
+                Scanner(scanMode == "ocr") { raw -> if (scanMode == "entry") entryRead(raw) else { go("find"); query = raw; search(raw) } }
+            } else Column(Modifier.fillMaxSize().systemBarsPadding().padding(20.dp)) {
+                if (!online) Text("SIN CONEXIÓN CONFIRMADA · Solo consulta", color = Color.Red)
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                when (screen) {
+                    "home" -> {
+                        Text("PAKAY 2.0 · PRUEBAS", color = Green)
+                        Box(Modifier.weight(1f)) { Home { s -> go(s); if (s == "entry") { code = ""; scan("entry") }; if (s == "find") { query = ""; matches = emptyList() } } }
+                        TextButton(back, Modifier.fillMaxWidth()) { Text("CUENTA") }
+                    }
+                    "entry" -> {
+                        Text("ENTRADA", fontSize = 28.sp)
+                        Button({ scan("entry") }, Modifier.fillMaxWidth(), enabled = !busy) { Text("ESCANEAR") }
+                        OutlinedTextField(code, { code = it }, label = { Text("Código completo") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Button({ entryRead(code) }, Modifier.fillMaxWidth(), enabled = !busy && code.isNotBlank()) { Text("CONTINUAR") }
+                    }
+                    "size" -> {
+                        Text("¿QUÉ TAMAÑO TIENE?", fontSize = 24.sp)
+                        (1..4).forEach { n -> Button({ size = n; go("place") }, Modifier.fillMaxWidth().padding(5.dp).height(64.dp)) { Text("$n - " + listOf("Muy pequeño / sobre","Pequeño","Mediano","Grande")[n-1]) } }
+                    }
+                    "place" -> {
+                        Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Text("COLOCAR EN", fontSize = 25.sp)
+                            Text(free(size) ?: "SIN HUECO", fontSize = 56.sp, color = Green)
+                            Button({ execute(warehouse.enter(code,size)) { slot -> message = slot; screen = "placed" } }, enabled = online && !busy && free(size) != null) { Text("ACEPTAR") }
+                            OutlinedButton({ go("size") }, enabled = !busy) { Text("CAMBIAR TAMAÑO") }
+                        }
+                    }
+                    "placed" -> {
+                        Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Text("UBICACIÓN CONFIRMADA", fontSize = 24.sp)
+                            Text(message, fontSize = 80.sp, color = Green)
+                            Button({ go("home") }) { Text("ACEPTAR") }
+                        }
+                    }
+                    "find" -> {
+                        Text("LOCALIZAR", fontSize = 28.sp)
+                        Button({ scan("ocr") }, Modifier.fillMaxWidth()) { Text("🔍 LEER PANTALLA") }
+                        OutlinedButton({ scan("barcode") }, Modifier.fillMaxWidth()) { Text("ESCANEAR CÓDIGO") }
+                        OutlinedTextField(query, { query = it; matches = emptyList() }, label = { Text("Número completo o últimos dígitos") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        Button({ search(query) }, Modifier.fillMaxWidth()) { Text("BUSCAR") }
+                        LazyColumn(Modifier.weight(1f)) { items(packages.filter { id(it) in matches }) { p ->
+                            OutlinedButton({ selectedId = id(p); go("result") }, Modifier.fillMaxWidth()) { Text(loc(p) + " · " + id(p)) }
+                        } }
+                    }
+                    "result" -> {
+                        Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Text("UBICACIÓN", fontSize = 26.sp)
+                            Text(selected?.let { loc(it) } ?: "NO DISPONIBLE", fontSize = 56.sp, color = Green)
+                            Text(shortPackageCode(selectedId))
+                            Button({ confirm = "deliver" }, enabled = online && !busy && selected != null) { Text("ENTREGADO") }
+                        }
+                    }
+                    "store" -> {
+                        Text("ALMACÉN", fontSize = 28.sp)
+                        Text("${packages.size} paquetes")
+                        LazyColumn(Modifier.weight(1f)) { items(packages.sortedBy { loc(it) }) { p ->
+                            Card(Modifier.fillMaxWidth().padding(4.dp)) {
+                                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(loc(p), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                        Text("T" + p["size"] + " • " + shortPackageCode(id(p)), color = Color.Gray)
+                                    }
+                                    Column {
+                                        Button({ selectedId = id(p); destination = free((p["size"] as Number).toInt()).orEmpty(); go("move") }, enabled = online && !busy) { Text("MOVER") }
+                                        OutlinedButton({ selectedId = id(p); confirm = "remove" }, enabled = online && !busy) { Text("DAR DE BAJA") }
+                                    }
+                                }
+                            }
+                        } }
+                    }
+                    "move" -> {
+                        Text("MOVER PAQUETE", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                        Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) { Column(Modifier.padding(16.dp)) { Text("Ubicación actual"); Text(selected?.let { loc(it) } ?: "No disponible", fontSize = 26.sp, color = Green); Text("Tamaño T" + (selected?.get("size") ?: "?")) } }
+                        Text("Nueva ubicación propuesta")
+                        Text(destination.ifBlank { "SIN HUECO" }, fontSize = 28.sp, color = Green)
+                        Button({ destination = selected?.let { free((it["size"] as Number).toInt()) }.orEmpty() }, Modifier.fillMaxWidth()) { Text("USAR UBICACIÓN PROPUESTA") }
+                        OutlinedTextField(destination, { destination = it.uppercase().trim() }, label = { Text("Otra ubicación") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        Button({ confirm = "move" }, Modifier.fillMaxWidth(), enabled = online && !busy && selected != null && destination.isNotBlank() && destination != selected?.let { loc(it) }) { Text("MOVER") }
+                        OutlinedButton({ go("store") }, Modifier.fillMaxWidth(), enabled = !busy) { Text("CANCELAR") }
+                    }
+                    "config" -> {
+                        Text("CONFIGURACIÓN", fontSize = 28.sp)
+                        listOf("A" to 30,"B" to 20,"C" to 12,"D" to 6).forEachIndexed { i, cfg ->
+                            Card(Modifier.fillMaxWidth().padding(8.dp)) { Column(Modifier.padding(16.dp)) { Text("TAMAÑO ${i+1}", fontWeight = FontWeight.Bold); Text("Prefijo: ${cfg.first}"); Text("Número de ubicaciones: ${cfg.second}") } }
+                        }
+                        Text("Configuración compartida editable pendiente.")
+                    }
+                }
+                if (screen != "placed" && message.isNotBlank()) Text(message, color = if (message.startsWith("Operación no")) Color.Red else Green)
+                if (screen != "home") {
+                    if (screen in listOf("entry","size","move","config")) Spacer(Modifier.weight(1f))
+                    TextButton({ go("home") }, Modifier.fillMaxWidth(), enabled = !busy) { Text("VOLVER") }
                 }
             }
         }
-        if (screen == "entry" || screen == "config") Spacer(Modifier.weight(1f))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ refresh() }, enabled = !busy) { Text("ACTUALIZAR") }
-            OutlinedButton({ screen = "home"; query = ""; message = "" }, enabled = !busy) { Text("VOLVER") }
+        duplicate?.let { slot ->
+            AlertDialog(onDismissRequest = { duplicate = null }, title = { Text("PAQUETE YA REGISTRADO", color = Color.Red) }, text = { Text("Ubicación actual: $slot", fontSize = 26.sp, color = Green) }, confirmButton = { TextButton({ duplicate = null; code = ""; go("home") }) { Text("ACEPTAR") } })
         }
-    }
-    duplicateLocation?.let { location ->
-        AlertDialog(onDismissRequest = { duplicateLocation = null },
-            title = { Text("PAQUETE YA REGISTRADO", color = androidx.compose.ui.graphics.Color.Red) },
-            text = { Text("Este paquete ya está en el almacén.\nUbicación actual: $location\nNo se ha creado otra entrada.") },
-            confirmButton = { TextButton({ duplicateLocation = null; code = ""; refresh() }) { Text("ACEPTAR") } })
-    }
-    selected?.let { p ->
-        AlertDialog(onDismissRequest = { if (!busy) selected = null }, title = { Text("Ubicación " + p["location"]) },
-            text = { Column { Text(p["shipmentId"].toString()); OutlinedTextField(destination, { destination = it.uppercase() }, label = { Text("Nueva ubicación") }) } },
-            confirmButton = { TextButton({ execute(warehouse.move(p["shipmentId"].toString(), destination.trim())) }, enabled = online && !busy && destination.isNotBlank()) { Text("MOVER") } },
-            dismissButton = { TextButton({ execute(warehouse.deliver(p["shipmentId"].toString())) }, enabled = online && !busy) { Text("ENTREGADO") } })
+        if (confirm.isNotBlank()) {
+            val action = confirm
+            AlertDialog(onDismissRequest = { if (!busy) confirm = "" }, title = { Text(when(action) { "move" -> "MOVER PAQUETE"; "remove" -> "DAR DE BAJA PAQUETE"; else -> "CONFIRMAR ENTREGA" }) },
+                text = { Text("Ubicación: " + (selected?.let { loc(it) } ?: "No disponible") + if (action == "move") "\nDestino: $destination" else "\n¿Confirmas la salida del paquete?") },
+                confirmButton = { TextButton({
+                    confirm = ""
+                    if (action == "move") execute(warehouse.move(selectedId,destination)) { slot -> go("store"); message = "PAQUETE MOVIDO A $slot" }
+                    else execute(warehouse.deliver(selectedId)) { slot -> go(if (action == "remove") "store" else "home"); message = "HUECO $slot LIBERADO" }
+                }, enabled = online && !busy && selected != null) { Text("CONFIRMAR") } },
+                dismissButton = { TextButton({ confirm = "" }, enabled = !busy) { Text("CANCELAR") } })
+        }
     }
 }
