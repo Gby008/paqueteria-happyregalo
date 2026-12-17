@@ -383,6 +383,8 @@ fun validateConfig(configs: List<SlotConfig>): String? {
 fun Scanner(ocr: Boolean, nameOcr: Boolean = false, onRead: (String) -> Unit) {
     val c = LocalContext.current
     var locked by remember { mutableStateOf(false) }
+    var nameCandidate by remember { mutableStateOf("") }
+    var nameError by remember { mutableStateOf("") }
     var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var analysisUseCase by remember { mutableStateOf<ImageAnalysis?>(null) }
     val scanner = remember { BarcodeScanning.getClient() }
@@ -415,7 +417,23 @@ fun Scanner(ocr: Boolean, nameOcr: Boolean = false, onRead: (String) -> Unit) {
                             }
                             candidates.singleOrNull()?.rawValue?.let { locked = true; vibrate(c); ContextCompat.getMainExecutor(ctx).execute { onRead(it) }; try { cameraProvider?.unbindAll() } catch (e: Exception) { e.printStackTrace() } } }.addOnCompleteListener { proxy.close() }
                     } else {
-                        recognizer.process(input).addOnSuccessListener { t -> (if (nameOcr) t.textBlocks.flatMap { it.lines }.filter { line -> val target = pv.outputTransform; val bounds = line.boundingBox; if (target == null || bounds == null) false else { val rect = RectF(bounds); CoordinateTransform(ImageProxyTransformFactory().apply { setUsingRotationDegrees(true); setUsingCropRect(false) }.getOutputTransform(proxy), target).mapRect(rect); rect.left >= pv.width * 0.05f && rect.right <= pv.width * 0.95f && rect.top >= pv.height * 0.36f && rect.bottom <= pv.height * 0.64f } }.joinToString(" ") { it.text }.takeIf { it.any(Char::isLetter) } else Regex("\\d{8,}").findAll(t.text.replace(" ", "")).firstOrNull()?.value)?.let { locked = true; vibrate(c); ContextCompat.getMainExecutor(ctx).execute { onRead(it) }; try { cameraProvider?.unbindAll() } catch (e: Exception) { e.printStackTrace() } } }.addOnCompleteListener { proxy.close() }
+                        recognizer.process(input).addOnSuccessListener { t ->
+                            if (nameOcr) {
+                                val lines = t.textBlocks.flatMap { it.lines }.filter { it.text.any(Char::isLetter) }
+                                val target = pv.outputTransform
+                                val source = ImageProxyTransformFactory().apply { setUsingRotationDegrees(true); setUsingCropRect(false) }.getOutputTransform(proxy)
+                                val ranked = lines.mapNotNull { line ->
+                                    val bounds = line.boundingBox ?: return@mapNotNull null
+                                    val rect = RectF(bounds)
+                                    if (target != null) CoordinateTransform(source, target).mapRect(rect)
+                                    val distance = if (target != null) kotlin.math.abs(rect.centerY() - pv.height / 2f) else kotlin.math.abs(rect.centerY() - (if (proxy.imageInfo.rotationDegrees % 180 == 0) proxy.height else proxy.width) / 2f)
+                                    line.text to distance
+                                }.sortedBy { it.second }
+                                nameCandidate = ranked.firstOrNull()?.first.orEmpty()
+                            } else {
+                                Regex("\\d{8,}").findAll(t.text.replace(" ", "")).firstOrNull()?.value?.let { locked = true; vibrate(c); ContextCompat.getMainExecutor(ctx).execute { onRead(it) }; try { cameraProvider?.unbindAll() } catch (e: Exception) { e.printStackTrace() } }
+                            }
+                        }.addOnFailureListener { if (nameOcr) nameError = "Error OCR: " + it.message }.addOnCompleteListener { proxy.close() }
                     }
                 }
                 pv.post {
@@ -436,6 +454,13 @@ fun Scanner(ocr: Boolean, nameOcr: Boolean = false, onRead: (String) -> Unit) {
         drawRect(shade, topLeft = Offset(0f,y), size = Size(x,h))
         drawRect(shade, topLeft = Offset(x+w,y), size = Size(x,h))
         drawRect(Color.Green, topLeft = Offset(x,y), size = Size(w,h), style = Stroke(3.dp.toPx()))
+    }
+    if (nameOcr) Card(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp).fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Centra el nombre y pulsa CAPTURAR")
+            Text(nameCandidate.ifBlank { nameError.ifBlank { "Buscando texto…" } }, fontSize = 20.sp)
+            Button({ if (nameCandidate.isNotBlank()) { locked = true; vibrate(c); onRead(nameCandidate) } }, enabled = nameCandidate.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("CAPTURAR NOMBRE") }
+        }
     }
     }
 }
