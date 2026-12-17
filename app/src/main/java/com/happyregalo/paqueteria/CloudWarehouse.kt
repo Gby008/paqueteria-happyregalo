@@ -22,7 +22,7 @@ class CloudWarehouse(establishment: String = "happyregalo") {
     fun read() = ref.get(Source.SERVER)
     fun observe(listener: (com.google.firebase.firestore.DocumentSnapshot?, com.google.firebase.firestore.FirebaseFirestoreException?) -> Unit) = ref.addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snapshot, error -> listener(snapshot, error) }
 
-    fun enter(raw: String, size: Int) = db.runTransaction { tx ->
+    fun enter(raw: String, size: Int, recipient: String = "") = db.runTransaction { tx ->
         require(size in 1..4)
         val code = raw.trim().replace(" ", "").uppercase(java.util.Locale.ROOT)
         require(code.isNotBlank() && code.length <= 256)
@@ -36,7 +36,7 @@ class CloudWarehouse(establishment: String = "happyregalo") {
             .firstOrNull { it !in used } ?: error("SIN HUECO")
         packages[code] = mapOf("shipmentId" to code, "size" to size.toLong(),
             "location" to slot, "shortCode" to shortPackageCode(code),
-            "enteredAt" to System.currentTimeMillis())
+            "recipient" to recipient.trim().take(120), "enteredAt" to System.currentTimeMillis())
         tx.set(ref, mapOf("packages" to packages, "updatedAt" to FieldValue.serverTimestamp()))
         slot
     }
@@ -58,7 +58,7 @@ class CloudWarehouse(establishment: String = "happyregalo") {
         val packages = inventory(tx.get(ref).data)
         val p = packages.remove(code) ?: error("Paquete no encontrado")
         val history = ref.collection("deliveries").document()
-        tx.set(history, p + ("deliveredAt" to FieldValue.serverTimestamp()))
+        tx.set(history, (p - "recipient") + ("deliveredAt" to FieldValue.serverTimestamp()))
         tx.set(ref, mapOf("packages" to packages, "updatedAt" to FieldValue.serverTimestamp()))
         p["location"].toString()
     }
