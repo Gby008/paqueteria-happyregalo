@@ -23,6 +23,7 @@ fun CloudWarehouseScreen(back: () -> Unit) {
     var online by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
+    var recipient by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var size by remember { mutableStateOf(1) }
     var selectedId by remember { mutableStateOf("") }
@@ -33,6 +34,8 @@ fun CloudWarehouseScreen(back: () -> Unit) {
     var scanMode by remember { mutableStateOf("") }
     var matches by remember { mutableStateOf<List<String>>(emptyList()) }
     fun id(p: Map<*, *>) = p["shipmentId"].toString()
+    fun name(p: Map<*, *>) = p["recipient"] as? String ?: ""
+    fun fold(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase(java.util.Locale.ROOT).trim()
     fun loc(p: Map<*, *>) = p["location"].toString()
     fun normalize(s: String) = s.trim().replace(" ", "").uppercase(java.util.Locale.ROOT)
     fun free(n: Int): String? {
@@ -43,7 +46,7 @@ fun CloudWarehouseScreen(back: () -> Unit) {
     fun search(raw: String) {
         val q = normalize(raw)
         val exact = packages.filter { id(it) == q }
-        val hits = if (q.isBlank()) emptyList() else exact.ifEmpty { packages.filter { id(it).endsWith(q) || shortPackageCode(id(it)) == q } }
+        val hits = if (q.isBlank()) emptyList() else exact.ifEmpty { packages.filter { id(it).endsWith(q) || shortPackageCode(id(it)) == q || fold(raw).split(Regex("\\s+")).all { token -> token.isNotBlank() && fold(name(it)).contains(token) } } }
         matches = hits.map { id(it) }
         if (hits.size == 1) { selectedId = id(hits[0]); go("result") }
         else message = if (hits.isEmpty()) "No encontrado" else "Hay ${hits.size} coincidencias. Selecciona el paquete."
@@ -51,7 +54,7 @@ fun CloudWarehouseScreen(back: () -> Unit) {
     fun entryRead(raw: String) {
         code = normalize(raw)
         val existing = packages.firstOrNull { id(it) == code }
-        if (existing != null) { duplicate = loc(existing); go("entry") } else go("size")
+        if (existing != null) { duplicate = loc(existing); go("entry") } else go("recipient")
     }
     fun execute(task: com.google.android.gms.tasks.Task<String>, success: (String) -> Unit) {
         busy = true
@@ -72,19 +75,19 @@ fun CloudWarehouseScreen(back: () -> Unit) {
         }
         onDispose { registration.remove() }
     }
-    BackHandler { if (!busy) { if (screen == "home") back() else go(if (screen == "scan") { if (scanMode == "entry") "entry" else "find" } else "home") } }
+    BackHandler { if (!busy) { if (screen == "home") back() else go(if (screen == "scan") { if (scanMode == "entry") "entry" else if (scanMode == "name") "recipient" else "find" } else "home") } }
     val selected = packages.firstOrNull { id(it) == selectedId }
     MaterialTheme(colorScheme = lightColorScheme(primary = Green, secondary = Magenta)) {
         Surface(Modifier.fillMaxSize()) {
             if (screen == "scan") {
-                Scanner(scanMode == "ocr") { raw -> if (scanMode == "entry") entryRead(raw) else { go("find"); query = raw; search(raw) } }
+                Scanner(scanMode == "ocr" || scanMode == "name", nameOcr = scanMode == "name") { raw -> if (scanMode == "entry") entryRead(raw) else if (scanMode == "name") { recipient = raw.take(120); go("recipient") } else { go("find"); query = raw; search(raw) } }
             } else Column(Modifier.fillMaxSize().systemBarsPadding().padding(20.dp)) {
                 if (!online) Text("SIN CONEXIÓN CONFIRMADA · Solo consulta", color = Color.Red)
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 when (screen) {
                     "home" -> {
                         Text("PAKAY 2.0 · PRUEBAS", color = Green)
-                        Box(Modifier.weight(1f)) { Home { s -> go(s); if (s == "entry") { code = ""; scan("entry") }; if (s == "find") { query = ""; matches = emptyList() } } }
+                        Box(Modifier.weight(1f)) { Home { s -> go(s); if (s == "entry") { code = ""; recipient = ""; scan("entry") }; if (s == "find") { query = ""; matches = emptyList() } } }
                         TextButton(back, Modifier.fillMaxWidth()) { Text("CUENTA") }
                     }
                     "entry" -> {
@@ -92,6 +95,14 @@ fun CloudWarehouseScreen(back: () -> Unit) {
                         Button({ scan("entry") }, Modifier.fillMaxWidth(), enabled = !busy) { Text("ESCANEAR") }
                         OutlinedTextField(code, { code = it }, label = { Text("Código completo") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         Button({ entryRead(code) }, Modifier.fillMaxWidth(), enabled = !busy && code.isNotBlank()) { Text("CONTINUAR") }
+                    }
+                    "recipient" -> {
+                        Text("DESTINATARIO", fontSize = 28.sp)
+                        Text("Encuadra únicamente el nombre en la etiqueta.")
+                        Button({ scan("name") }, Modifier.fillMaxWidth()) { Text("LEER NOMBRE") }
+                        OutlinedTextField(recipient, { recipient = it.take(120) }, label = { Text("Nombre y apellidos (opcional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        Button({ go("size") }, Modifier.fillMaxWidth()) { Text("CONTINUAR") }
+                        TextButton({ recipient = ""; go("size") }, Modifier.fillMaxWidth()) { Text("OMITIR") }
                     }
                     "size" -> {
                         Text("¿QUÉ TAMAÑO TIENE?", fontSize = 24.sp)
@@ -101,7 +112,7 @@ fun CloudWarehouseScreen(back: () -> Unit) {
                         Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                             Text("COLOCAR EN", fontSize = 25.sp)
                             Text(free(size) ?: "SIN HUECO", fontSize = 56.sp, color = Green)
-                            Button({ execute(warehouse.enter(code,size)) { slot -> message = slot; screen = "placed" } }, enabled = online && !busy && free(size) != null) { Text("ACEPTAR") }
+                            Button({ execute(warehouse.enter(code,size,recipient)) { slot -> message = slot; screen = "placed" } }, enabled = online && !busy && free(size) != null) { Text("ACEPTAR") }
                             OutlinedButton({ go("size") }, enabled = !busy) { Text("CAMBIAR TAMAÑO") }
                         }
                     }
@@ -116,16 +127,17 @@ fun CloudWarehouseScreen(back: () -> Unit) {
                         Text("LOCALIZAR", fontSize = 28.sp)
                         Button({ scan("ocr") }, Modifier.fillMaxWidth()) { Text("🔍 LEER PANTALLA") }
                         OutlinedButton({ scan("barcode") }, Modifier.fillMaxWidth()) { Text("ESCANEAR CÓDIGO") }
-                        OutlinedTextField(query, { query = it; matches = emptyList() }, label = { Text("Número completo o últimos dígitos") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        OutlinedTextField(query, { query = it; matches = emptyList() }, label = { Text("Nombre, apellido o código") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                         Button({ search(query) }, Modifier.fillMaxWidth()) { Text("BUSCAR") }
                         LazyColumn(Modifier.weight(1f)) { items(packages.filter { id(it) in matches }) { p ->
-                            OutlinedButton({ selectedId = id(p); go("result") }, Modifier.fillMaxWidth()) { Text(loc(p) + " · " + id(p)) }
+                            OutlinedButton({ selectedId = id(p); go("result") }, Modifier.fillMaxWidth()) { Column(Modifier.fillMaxWidth()) { Text(loc(p), fontSize = 26.sp, color = Green); Text(name(p).ifBlank { "Sin destinatario" }); Text(shortPackageCode(id(p))) } }
                         } }
                     }
                     "result" -> {
                         Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                             Text("UBICACIÓN", fontSize = 26.sp)
                             Text(selected?.let { loc(it) } ?: "NO DISPONIBLE", fontSize = 56.sp, color = Green)
+                            Text(selected?.let { name(it) }.orEmpty(), fontSize = 20.sp)
                             Text(shortPackageCode(selectedId))
                             Button({ confirm = "deliver" }, enabled = online && !busy && selected != null) { Text("ENTREGADO") }
                         }
@@ -139,6 +151,7 @@ fun CloudWarehouseScreen(back: () -> Unit) {
                                     Column(Modifier.weight(1f)) {
                                         Text(loc(p), fontSize = 22.sp, fontWeight = FontWeight.Bold)
                                         Text("T" + p["size"] + " • " + shortPackageCode(id(p)), color = Color.Gray)
+                                        if (name(p).isNotBlank()) Text(name(p))
                                     }
                                     Column {
                                         Button({ selectedId = id(p); destination = free((p["size"] as Number).toInt()).orEmpty(); go("move") }, enabled = online && !busy) { Text("MOVER") }
@@ -168,7 +181,7 @@ fun CloudWarehouseScreen(back: () -> Unit) {
                 }
                 if (screen != "placed" && message.isNotBlank()) Text(message, color = if (message.startsWith("Operación no")) Color.Red else Green)
                 if (screen != "home") {
-                    if (screen in listOf("entry","size","move","config")) Spacer(Modifier.weight(1f))
+                    if (screen in listOf("entry","recipient","size","move","config")) Spacer(Modifier.weight(1f))
                     TextButton({ go("home") }, Modifier.fillMaxWidth(), enabled = !busy) { Text("VOLVER") }
                 }
             }
