@@ -380,14 +380,15 @@ fun validateConfig(configs: List<SlotConfig>): String? {
 
 @Composable
 @androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class, androidx.camera.view.TransformExperimental::class)
-fun Scanner(ocr: Boolean, onRead: (String) -> Unit) {
+fun Scanner(ocr: Boolean, nameOcr: Boolean = false, onRead: (String) -> Unit) {
     val c = LocalContext.current
     var locked by remember { mutableStateOf(false) }
     var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var analysisUseCase by remember { mutableStateOf<ImageAnalysis?>(null) }
     val scanner = remember { BarcodeScanning.getClient() }
+    val recognizer = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
     val executor = remember { Executors.newSingleThreadExecutor() }
-    DisposableEffect(Unit) { onDispose { analysisUseCase?.clearAnalyzer(); cameraProvider?.unbindAll(); scanner.close(); executor.shutdown() } }
+    DisposableEffect(Unit) { onDispose { analysisUseCase?.clearAnalyzer(); cameraProvider?.unbindAll(); scanner.close(); recognizer.close(); executor.shutdown() } }
     Box(Modifier.fillMaxSize()) {
     AndroidView(factory = { ctx ->
         PreviewView(ctx).also { pv ->
@@ -414,7 +415,7 @@ fun Scanner(ocr: Boolean, onRead: (String) -> Unit) {
                             }
                             candidates.singleOrNull()?.rawValue?.let { locked = true; vibrate(c); ContextCompat.getMainExecutor(ctx).execute { onRead(it) }; try { cameraProvider?.unbindAll() } catch (e: Exception) { e.printStackTrace() } } }.addOnCompleteListener { proxy.close() }
                     } else {
-                        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input).addOnSuccessListener { t -> Regex("\\d{8,}").findAll(t.text.replace(" ", "")).firstOrNull()?.value?.let { locked = true; vibrate(c); ContextCompat.getMainExecutor(ctx).execute { onRead(it) }; try { cameraProvider?.unbindAll() } catch (e: Exception) { e.printStackTrace() } } }.addOnCompleteListener { proxy.close() }
+                        recognizer.process(input).addOnSuccessListener { t -> (if (nameOcr) t.textBlocks.flatMap { it.lines }.filter { line -> val target = pv.outputTransform; val bounds = line.boundingBox; if (target == null || bounds == null) false else { val rect = RectF(bounds); CoordinateTransform(ImageProxyTransformFactory().apply { setUsingRotationDegrees(true); setUsingCropRect(false) }.getOutputTransform(proxy), target).mapRect(rect); rect.left >= pv.width * 0.05f && rect.right <= pv.width * 0.95f && rect.top >= pv.height * 0.36f && rect.bottom <= pv.height * 0.64f } }.joinToString(" ") { it.text }.takeIf { it.any(Char::isLetter) } else Regex("\\d{8,}").findAll(t.text.replace(" ", "")).firstOrNull()?.value)?.let { locked = true; vibrate(c); ContextCompat.getMainExecutor(ctx).execute { onRead(it) }; try { cameraProvider?.unbindAll() } catch (e: Exception) { e.printStackTrace() } } }.addOnCompleteListener { proxy.close() }
                     }
                 }
                 pv.post {
@@ -427,7 +428,7 @@ fun Scanner(ocr: Boolean, onRead: (String) -> Unit) {
             }, ContextCompat.getMainExecutor(ctx))
         }
     }, modifier = Modifier.fillMaxSize())
-    if (!ocr) Canvas(Modifier.fillMaxSize()) {
+    if (!ocr || nameOcr) Canvas(Modifier.fillMaxSize()) {
         val x = size.width * 0.05f; val y = size.height * 0.36f; val w = size.width * 0.90f; val h = size.height * 0.28f
         val shade = Color.Black.copy(alpha = 0.65f)
         drawRect(shade, size = Size(size.width, y))
