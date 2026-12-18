@@ -385,6 +385,9 @@ fun Scanner(ocr: Boolean, nameOcr: Boolean = false, onRead: (String) -> Unit) {
     var locked by remember { mutableStateOf(false) }
     var nameCandidate by remember { mutableStateOf("") }
     var nameError by remember { mutableStateOf("") }
+    var pendingName by remember { mutableStateOf("") }
+    var pendingSince by remember { mutableStateOf(0L) }
+    var pendingFrames by remember { mutableStateOf(0) }
     var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var analysisUseCase by remember { mutableStateOf<ImageAnalysis?>(null) }
     val scanner = remember { BarcodeScanning.getClient() }
@@ -422,14 +425,30 @@ fun Scanner(ocr: Boolean, nameOcr: Boolean = false, onRead: (String) -> Unit) {
                                 val lines = t.textBlocks.flatMap { it.lines }.filter { it.text.any(Char::isLetter) }
                                 val target = pv.outputTransform
                                 val source = ImageProxyTransformFactory().apply { setUsingRotationDegrees(true); setUsingCropRect(false) }.getOutputTransform(proxy)
-                                val ranked = lines.mapNotNull { line ->
-                                    val bounds = line.boundingBox ?: return@mapNotNull null
-                                    val rect = RectF(bounds)
-                                    if (target != null) CoordinateTransform(source, target).mapRect(rect)
-                                    val distance = if (target != null) kotlin.math.abs(rect.centerY() - pv.height / 2f) else kotlin.math.abs(rect.centerY() - (if (proxy.imageInfo.rotationDegrees % 180 == 0) proxy.height else proxy.width) / 2f)
-                                    line.text to distance
-                                }.sortedBy { it.second }
-                                nameCandidate = ranked.firstOrNull()?.first.orEmpty()
+                                if (nameCandidate.isBlank()) {
+                                    val ranked = if (target == null) emptyList() else lines.mapNotNull { line ->
+                                        val bounds = line.boundingBox ?: return@mapNotNull null
+                                        val rect = RectF(bounds)
+                                        CoordinateTransform(source, target).mapRect(rect)
+                                        val center = rect.centerY()
+                                        if (center < pv.height * 0.465f || center > pv.height * 0.535f ||
+                                            rect.left < pv.width * 0.04f || rect.right > pv.width * 0.96f) return@mapNotNull null
+                                        line.text.trim().replace(Regex("\\s+"), " ") to kotlin.math.abs(center - pv.height / 2f)
+                                    }.sortedBy { it.second }
+                                    val current = ranked.firstOrNull()?.first.orEmpty()
+                                    val now = android.os.SystemClock.elapsedRealtime()
+                                    if (current.isBlank() || !current.equals(pendingName, ignoreCase = true)) {
+                                        pendingName = current
+                                        pendingSince = now
+                                        pendingFrames = if (current.isBlank()) 0 else 1
+                                    } else {
+                                        pendingFrames++
+                                        if (pendingFrames >= 3 && now - pendingSince >= 500L) {
+                                            nameCandidate = current
+                                            vibrate(c)
+                                        }
+                                    }
+                                }
                             } else {
                                 Regex("\\d{8,}").findAll(t.text.replace(" ", "")).firstOrNull()?.value?.let { locked = true; vibrate(c); ContextCompat.getMainExecutor(ctx).execute { onRead(it) }; try { cameraProvider?.unbindAll() } catch (e: Exception) { e.printStackTrace() } }
                             }
@@ -447,7 +466,7 @@ fun Scanner(ocr: Boolean, nameOcr: Boolean = false, onRead: (String) -> Unit) {
         }
     }, modifier = Modifier.fillMaxSize())
     if (!ocr || nameOcr) Canvas(Modifier.fillMaxSize()) {
-        val x = size.width * 0.05f; val y = size.height * 0.36f; val w = size.width * 0.90f; val h = size.height * 0.28f
+        val x = size.width * 0.05f; val y = size.height * (if (nameOcr) 0.465f else 0.36f); val w = size.width * 0.90f; val h = size.height * (if (nameOcr) 0.07f else 0.28f)
         val shade = Color.Black.copy(alpha = 0.65f)
         drawRect(shade, size = Size(size.width, y))
         drawRect(shade, topLeft = Offset(0f, y+h), size = Size(size.width, size.height-y-h))
@@ -457,9 +476,10 @@ fun Scanner(ocr: Boolean, nameOcr: Boolean = false, onRead: (String) -> Unit) {
     }
     if (nameOcr) Card(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp).fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
-            Text("Centra el nombre y pulsa CAPTURAR")
-            Text(nameCandidate.ifBlank { nameError.ifBlank { "Buscando texto…" } }, fontSize = 20.sp)
+            Text(if (nameCandidate.isBlank()) "Centra una sola línea y mantén el pulso" else "Nombre estabilizado")
+            Text(nameCandidate.ifBlank { nameError.ifBlank { "Buscando texto estable…" } }, fontSize = 20.sp)
             Button({ if (nameCandidate.isNotBlank()) { locked = true; vibrate(c); onRead(nameCandidate) } }, enabled = nameCandidate.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("CAPTURAR NOMBRE") }
+            OutlinedButton({ nameCandidate = ""; pendingName = ""; pendingFrames = 0; pendingSince = 0L; nameError = "" }, enabled = nameCandidate.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("REPETIR LECTURA") }
         }
     }
     }
