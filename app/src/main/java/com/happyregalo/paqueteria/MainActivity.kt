@@ -431,9 +431,14 @@ fun Scanner(ocr: Boolean, nameOcr: Boolean = false, onRead: (String) -> Unit) {
                                         val rect = RectF(bounds)
                                         CoordinateTransform(source, target).mapRect(rect)
                                         val center = rect.centerY()
-                                        if (center < pv.height * 0.465f || center > pv.height * 0.535f ||
-                                            rect.left < pv.width * 0.04f || rect.right > pv.width * 0.96f) return@mapNotNull null
-                                        line.text.trim().replace(Regex("\\s+"), " ") to kotlin.math.abs(center - pv.height / 2f)
+                                        val tolerance = maxOf(pv.height * 0.035f, minOf(rect.height() * 0.45f, pv.height * 0.065f))
+                                        if (kotlin.math.abs(center - pv.height / 2f) > tolerance ||
+                                            rect.right <= 0f || rect.left >= pv.width.toFloat()) return@mapNotNull null
+                                        val cleaned = line.text.trim()
+                                            .replace(Regex("^(destinatario|contacto)\\s*[:：]\\s*", RegexOption.IGNORE_CASE), "")
+                                            .replace(Regex("\\s+"), " ").trim()
+                                        if (!cleaned.any(Char::isLetter) || cleaned.equals("destinatario", true) || cleaned.equals("contacto", true)) return@mapNotNull null
+                                        cleaned to kotlin.math.abs(center - pv.height / 2f)
                                     }.sortedBy { it.second }
                                     val current = ranked.firstOrNull()?.first.orEmpty()
                                     val now = android.os.SystemClock.elapsedRealtime()
@@ -476,7 +481,7 @@ fun Scanner(ocr: Boolean, nameOcr: Boolean = false, onRead: (String) -> Unit) {
     }
     if (nameOcr) Card(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp).fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
-            Text(if (nameCandidate.isBlank()) "Centra una sola línea y mantén el pulso" else "Nombre estabilizado")
+            Text(if (nameCandidate.isBlank()) "Centra el nombre completo. Si es largo, aleja un poco la cámara." else "Nombre estabilizado")
             Text(nameCandidate.ifBlank { nameError.ifBlank { "Buscando texto estable…" } }, fontSize = 20.sp)
             Button({ if (nameCandidate.isNotBlank()) { locked = true; vibrate(c); onRead(nameCandidate) } }, enabled = nameCandidate.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("CAPTURAR NOMBRE") }
             OutlinedButton({ nameCandidate = ""; pendingName = ""; pendingFrames = 0; pendingSince = 0L; nameError = "" }, enabled = nameCandidate.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("REPETIR LECTURA") }
