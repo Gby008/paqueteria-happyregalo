@@ -388,8 +388,6 @@ fun Scanner(ocr: Boolean, nameOcr: Boolean = false, onRead: (String) -> Unit) {
     var pendingName by remember { mutableStateOf("") }
     var pendingSince by remember { mutableStateOf(0L) }
     var pendingFrames by remember { mutableStateOf(0) }
-    var wideName by remember { mutableStateOf(false) }
-    var manualLines by remember { mutableStateOf<List<String>>(emptyList()) }
     var manualRequested by remember { mutableStateOf(false) }
     var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var analysisUseCase by remember { mutableStateOf<ImageAnalysis?>(null) }
@@ -428,26 +426,25 @@ fun Scanner(ocr: Boolean, nameOcr: Boolean = false, onRead: (String) -> Unit) {
                                 val lines = t.textBlocks.flatMap { it.lines }.filter { it.text.any(Char::isLetter) }
                                 val target = pv.outputTransform
                                 val source = ImageProxyTransformFactory().apply { setUsingRotationDegrees(true); setUsingCropRect(false) }.getOutputTransform(proxy)
-                                if (wideName || manualRequested) {
-                                    if (manualRequested) {
-                                        manualRequested = false
-                                        val candidates = lines.mapNotNull { line ->
-                                            val bounds = line.boundingBox ?: return@mapNotNull null
-                                            val rect = RectF(bounds)
-                                            if (target != null) CoordinateTransform(source, target).mapRect(rect)
-                                            val center = if (target != null) rect.centerY() / pv.height.coerceAtLeast(1) else rect.centerY() / (if (proxy.imageInfo.rotationDegrees % 180 == 0) proxy.height else proxy.width).coerceAtLeast(1)
-                                            val cleaned = line.text.trim().replace(Regex("^(destinatario|contacto)\\s*[:：]\\s*", RegexOption.IGNORE_CASE), "").trim()
-                                            if (!cleaned.any(Char::isLetter)) null else Triple(cleaned, kotlin.math.abs(center - 0.5f), center)
-                                        }.sortedBy { it.second }
-                                        if (wideName) {
-                                            manualLines = candidates.filter { it.third in 0.34f..0.66f }.map { it.first }.distinct().ifEmpty { candidates.take(5).map { it.first }.distinct() }
-                                        } else {
-                                            nameCandidate = candidates.firstOrNull { it.second <= 0.07f }?.first.orEmpty()
-                                            if (nameCandidate.isNotBlank()) vibrate(c)
-                                            manualLines = if (nameCandidate.isBlank()) emptyList() else listOf(nameCandidate)
-                                        }
-                                        nameError = if (manualLines.isEmpty()) "No se detectó texto. Aleja un poco la cámara y repite." else ""
-                                    }
+                                if (manualRequested) {
+                                    manualRequested = false
+                                    pendingName = ""; pendingFrames = 0; pendingSince = 0L
+                                    val candidates = if (target == null) emptyList() else lines.mapNotNull { line ->
+                                        val bounds = line.boundingBox ?: return@mapNotNull null
+                                        val rect = RectF(bounds)
+                                        CoordinateTransform(source, target).mapRect(rect)
+                                        val distance = kotlin.math.abs(rect.centerY() - pv.height / 2f)
+                                        if (distance > pv.height * 0.035f ||
+                                            rect.right <= pv.width * 0.05f || rect.left >= pv.width * 0.95f) return@mapNotNull null
+                                        val cleaned = line.text.trim()
+                                            .replace(Regex("^(destinatario|contacto)\\s*[:：]\\s*", RegexOption.IGNORE_CASE), "")
+                                            .replace(Regex("\\s+"), " ").trim()
+                                        if (!cleaned.any(Char::isLetter) || cleaned.equals("destinatario", true) || cleaned.equals("contacto", true)) return@mapNotNull null
+                                        cleaned to distance
+                                    }.sortedBy { it.second }
+                                    nameCandidate = candidates.firstOrNull()?.first.orEmpty()
+                                    nameError = if (nameCandidate.isBlank()) "No se detectó texto en el recuadro. Centra el nombre y repite." else ""
+                                    if (nameCandidate.isNotBlank()) vibrate(c)
                                 } else if (nameCandidate.isBlank()) {
                                     val ranked = if (target == null) emptyList() else lines.mapNotNull { line ->
                                         val bounds = line.boundingBox ?: return@mapNotNull null
@@ -494,7 +491,7 @@ fun Scanner(ocr: Boolean, nameOcr: Boolean = false, onRead: (String) -> Unit) {
         }
     }, modifier = Modifier.fillMaxSize())
     if (!ocr || nameOcr) Canvas(Modifier.fillMaxSize()) {
-        val x = size.width * 0.05f; val y = size.height * (if (nameOcr && wideName) 0.34f else if (nameOcr) 0.465f else 0.36f); val w = size.width * 0.90f; val h = size.height * (if (nameOcr && wideName) 0.32f else if (nameOcr) 0.07f else 0.28f)
+        val x = size.width * 0.05f; val y = size.height * (if (nameOcr) 0.465f else 0.36f); val w = size.width * 0.90f; val h = size.height * (if (nameOcr) 0.07f else 0.28f)
         val shade = Color.Black.copy(alpha = 0.65f)
         drawRect(shade, size = Size(size.width, y))
         drawRect(shade, topLeft = Offset(0f, y+h), size = Size(size.width, size.height-y-h))
@@ -504,28 +501,11 @@ fun Scanner(ocr: Boolean, nameOcr: Boolean = false, onRead: (String) -> Unit) {
     }
     if (nameOcr) Card(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp).fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
-            OutlinedButton({
-                wideName = !wideName; nameCandidate = ""; pendingName = ""; pendingFrames = 0; pendingSince = 0L; manualLines = emptyList(); manualRequested = false; nameError = ""
-            }, modifier = Modifier.fillMaxWidth()) { Text(if (wideName) "MODO ESTRECHO" else "NOMBRES GRANDES") }
-            if (wideName && nameCandidate.isBlank()) {
-                Text("Encuadra el nombre completo y pulsa LEER TEXTO")
-                Button({ manualLines = emptyList(); nameError = ""; manualRequested = true }, enabled = !manualRequested, modifier = Modifier.fillMaxWidth()) { Text(if (manualRequested) "LEYENDO…" else "LEER TEXTO") }
-                if (nameError.isNotBlank()) Text(nameError, color = Color.Red)
-                if (manualLines.isNotEmpty()) {
-                    Text("Selecciona la línea del destinatario")
-                    LazyColumn(Modifier.heightIn(max = 180.dp)) {
-                        items(manualLines) { line ->
-                            OutlinedButton({ nameCandidate = line }, Modifier.fillMaxWidth()) { Text(line) }
-                        }
-                    }
-                }
-            } else {
-                Text(if (nameCandidate.isBlank()) "Centra el nombre completo. Si es largo, aleja un poco la cámara." else "Nombre estabilizado")
-                Text(nameCandidate.ifBlank { nameError.ifBlank { "Buscando texto estable…" } }, fontSize = 20.sp)
-                if (!wideName && nameCandidate.isBlank()) Button({ nameError = ""; manualRequested = true }, enabled = !manualRequested, modifier = Modifier.fillMaxWidth()) { Text(if (manualRequested) "LEYENDO…" else "LEER TEXTO") }
-                Button({ if (nameCandidate.isNotBlank()) { locked = true; vibrate(c); onRead(nameCandidate) } }, enabled = nameCandidate.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("CAPTURAR NOMBRE") }
-                OutlinedButton({ nameCandidate = ""; pendingName = ""; pendingFrames = 0; pendingSince = 0L; nameError = ""; manualLines = emptyList() }, enabled = nameCandidate.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("REPETIR LECTURA") }
-            }
+            Text(if (nameCandidate.isBlank()) "Centra el nombre completo. Si no se reconoce, pulsa LEER TEXTO." else "Nombre detectado")
+            Text(nameCandidate.ifBlank { nameError.ifBlank { "Buscando texto estable…" } }, fontSize = 20.sp)
+            if (nameCandidate.isBlank()) Button({ nameError = ""; manualRequested = true }, enabled = !manualRequested, modifier = Modifier.fillMaxWidth()) { Text(if (manualRequested) "LEYENDO…" else "LEER TEXTO") }
+            Button({ if (nameCandidate.isNotBlank()) { locked = true; vibrate(c); onRead(nameCandidate) } }, enabled = nameCandidate.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("CAPTURAR NOMBRE") }
+            OutlinedButton({ nameCandidate = ""; pendingName = ""; pendingFrames = 0; pendingSince = 0L; nameError = ""; manualRequested = false }, enabled = nameCandidate.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("REPETIR LECTURA") }
         }
     }
     }
