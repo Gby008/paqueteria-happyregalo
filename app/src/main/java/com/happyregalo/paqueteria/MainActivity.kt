@@ -428,7 +428,7 @@ fun Scanner(ocr: Boolean, nameOcr: Boolean = false, onRead: (String) -> Unit) {
                                 val lines = t.textBlocks.flatMap { it.lines }.filter { it.text.any(Char::isLetter) }
                                 val target = pv.outputTransform
                                 val source = ImageProxyTransformFactory().apply { setUsingRotationDegrees(true); setUsingCropRect(false) }.getOutputTransform(proxy)
-                                if (wideName) {
+                                if (wideName || manualRequested) {
                                     if (manualRequested) {
                                         manualRequested = false
                                         val candidates = lines.mapNotNull { line ->
@@ -439,7 +439,13 @@ fun Scanner(ocr: Boolean, nameOcr: Boolean = false, onRead: (String) -> Unit) {
                                             val cleaned = line.text.trim().replace(Regex("^(destinatario|contacto)\\s*[:：]\\s*", RegexOption.IGNORE_CASE), "").trim()
                                             if (!cleaned.any(Char::isLetter)) null else Triple(cleaned, kotlin.math.abs(center - 0.5f), center)
                                         }.sortedBy { it.second }
-                                        manualLines = candidates.filter { it.third in 0.34f..0.66f }.map { it.first }.distinct().ifEmpty { candidates.take(5).map { it.first }.distinct() }
+                                        if (wideName) {
+                                            manualLines = candidates.filter { it.third in 0.34f..0.66f }.map { it.first }.distinct().ifEmpty { candidates.take(5).map { it.first }.distinct() }
+                                        } else {
+                                            nameCandidate = candidates.firstOrNull { it.second <= 0.07f }?.first.orEmpty()
+                                            if (nameCandidate.isNotBlank()) vibrate(c)
+                                            manualLines = if (nameCandidate.isBlank()) emptyList() else listOf(nameCandidate)
+                                        }
                                         nameError = if (manualLines.isEmpty()) "No se detectó texto. Aleja un poco la cámara y repite." else ""
                                     }
                                 } else if (nameCandidate.isBlank()) {
@@ -516,6 +522,7 @@ fun Scanner(ocr: Boolean, nameOcr: Boolean = false, onRead: (String) -> Unit) {
             } else {
                 Text(if (nameCandidate.isBlank()) "Centra el nombre completo. Si es largo, aleja un poco la cámara." else "Nombre estabilizado")
                 Text(nameCandidate.ifBlank { nameError.ifBlank { "Buscando texto estable…" } }, fontSize = 20.sp)
+                if (!wideName && nameCandidate.isBlank()) Button({ nameError = ""; manualRequested = true }, enabled = !manualRequested, modifier = Modifier.fillMaxWidth()) { Text(if (manualRequested) "LEYENDO…" else "LEER TEXTO") }
                 Button({ if (nameCandidate.isNotBlank()) { locked = true; vibrate(c); onRead(nameCandidate) } }, enabled = nameCandidate.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("CAPTURAR NOMBRE") }
                 OutlinedButton({ nameCandidate = ""; pendingName = ""; pendingFrames = 0; pendingSince = 0L; nameError = ""; manualLines = emptyList() }, enabled = nameCandidate.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("REPETIR LECTURA") }
             }
