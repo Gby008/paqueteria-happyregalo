@@ -1,0 +1,36 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function authorized(id) {
+      let e = get(/databases/$(database)/documents/establishments/$(id));
+      return request.auth != null && e.data.ownerUid == request.auth.uid && e.data.active == true;
+    }
+    function slot(s) {
+      return s is map && s.keys().hasOnly(['prefix','count']) && s.prefix is string && s.prefix.matches('^[A-Z]{1,3}$') && s.count is int && s.count >= 1 && s.count <= 300;
+    }
+    function validSlots(s) {
+      return s is list && s.size() == 4 && slot(s[0]) && slot(s[1]) && slot(s[2]) && slot(s[3])
+        && [s[0].prefix,s[1].prefix,s[2].prefix,s[3].prefix].toSet().size() == 4
+        && s[0].count + s[1].count + s[2].count + s[3].count <= 300;
+    }
+    match /establishments/{id} {
+      allow read: if authorized(id);
+      allow write: if false;
+      match /config/pilotInventory {
+        allow read: if authorized(id);
+        allow create, update: if id == 'happyregalo' && authorized(id)
+          && request.resource.data.keys().hasOnly(['packages','slots','updatedAt'])
+          && request.resource.data.packages is map && request.resource.data.packages.size() <= 300
+          && (!('slots' in request.resource.data) || validSlots(request.resource.data.slots))
+          && request.resource.data.updatedAt == request.time;
+        match /deliveries/{deliveryId} {
+          allow read: if authorized(id);
+          allow create: if id == 'happyregalo' && authorized(id)
+            && request.resource.data.keys().hasOnly(['shipmentId','size','location','shortCode','enteredAt','deliveredAt'])
+            && request.resource.data.deliveredAt == request.time;
+        }
+      }
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}
