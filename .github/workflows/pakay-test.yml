@@ -1,4 +1,4 @@
-name: Compilar PAKAY TEST
+name: Compilar PAKAY 2.0 firmado
 on:
   push:
     branches: [ "pakay-2.0" ]
@@ -20,10 +20,28 @@ jobs:
           set -euo pipefail
           test -n "$FIREBASE_CONFIG"
           printf '%s' "$FIREBASE_CONFIG" > app/google-services.json
-      - name: Compilar APK de pruebas
-        run: gradle assembleDebug
+      - name: Preparar firma release
+        env:
+          KEYSTORE: ${{ secrets.PAKAY_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE"
+          printf '%s' "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/pakay-release.keystore"
+      - name: Compilar APK firmado
+        env:
+          PAKAY_KEYSTORE_PATH: ${{ runner.temp }}/pakay-release.keystore
+          PAKAY_STORE_PASSWORD: ${{ secrets.PAKAY_STORE_PASSWORD }}
+          PAKAY_KEY_ALIAS: ${{ secrets.PAKAY_KEY_ALIAS }}
+          PAKAY_KEY_PASSWORD: ${{ secrets.PAKAY_KEY_PASSWORD }}
+        run: gradle assembleRelease
+      - name: Verificar firma
+        run: |
+          set -euo pipefail
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+          sha256sum app/build/outputs/apk/release/app-release.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: PAKAY-TEST-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: PAKAY-2.0-RELEASE
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
