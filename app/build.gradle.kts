@@ -20,7 +20,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.happyregalo.paqueteria.test"
+        applicationId = "com.happyregalo.paqueteria"
         minSdk = 26
         targetSdk = 35
         versionCode = 4
