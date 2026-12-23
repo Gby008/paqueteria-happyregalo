@@ -6,7 +6,7 @@ import com.google.firebase.firestore.FieldValue
 
 // Pilot inventory is isolated from the existing local database.
 // A single document serializes allocation, movement and delivery.
-class CloudWarehouse(establishment: String = "happyregalo") {
+class CloudWarehouse(establishment: String) {
     private val db = FirebaseFirestore.getInstance()
     private val ref = db.collection("establishments").document(establishment)
         .collection("config").document("pilotInventory")
