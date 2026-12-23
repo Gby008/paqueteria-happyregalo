@@ -23,3 +23,22 @@ exports.createCustomer=onCall({region:"europe-west1"},async request=>{
  }catch(e){try{await auth.updateUser(user.uid,{disabled:true})}catch(_){}throw new HttpsError("internal","Alta incompleta. Revisar cuenta deshabilitada antes de reintentar.");}
  return {uid:user.uid};
 });
+
+exports.registerTrial=onCall({region:"europe-west1"},async request=>{
+ const uid=request.auth?.uid;
+ if(!uid || request.auth.token.email_verified!==true)throw new HttpsError("failed-precondition","Verifica tu correo electrónico");
+ const name=request.data?.name;
+ if(typeof name!=="string"||name.trim().length<2||name.trim().length>100)throw new HttpsError("invalid-argument","Nombre de establecimiento inválido");
+ const db=getFirestore(),id="trial_"+uid,account=db.doc("accounts/"+uid),trial=db.doc("trialClaims/"+uid),store=db.doc("establishments/"+id);
+ const {Timestamp}=require("firebase-admin/firestore");
+ return db.runTransaction(async tx=>{
+  const [a,t,s]=await Promise.all([tx.get(account),tx.get(trial),tx.get(store)]);
+  if(a.exists)return {establishmentId:a.data().establishmentId};
+  if(t.exists||s.exists)throw new HttpsError("already-exists","Prueba ya utilizada");
+  const now=Date.now();
+  tx.create(store,{name:name.trim(),ownerUid:uid,active:true,license:"trial",startsAt:Timestamp.fromMillis(now),expiresAt:Timestamp.fromMillis(now+30*86400000)});
+  tx.create(account,{establishmentId:id,email:request.auth.token.email});
+  tx.create(trial,{establishmentId:id,createdAt:FieldValue.serverTimestamp()});
+  return {establishmentId:id};
+ });
+});
