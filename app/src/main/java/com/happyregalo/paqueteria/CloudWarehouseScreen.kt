@@ -16,7 +16,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 
 @Composable
-fun CloudWarehouseScreen(back: () -> Unit) {
+fun CloudWarehouseScreen(back: () -> Unit, logout: () -> Unit) {
     val warehouse = remember { CloudWarehouse() }
     var screen by remember { mutableStateOf("home") }
     var packages by remember { mutableStateOf<List<Map<*, *>>>(emptyList()) }
@@ -86,9 +86,9 @@ fun CloudWarehouseScreen(back: () -> Unit) {
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 when (screen) {
                     "home" -> {
-                        Text("PAKAY 2.0 · PRUEBAS", color = Green)
+                        Text("PAKAY 2.0", color = Green)
                         Box(Modifier.weight(1f)) { Home { s -> go(s); if (s == "entry") { code = ""; recipient = ""; scan("entry") }; if (s == "find") { query = ""; matches = emptyList() } } }
-                        TextButton(back, Modifier.fillMaxWidth()) { Text("CUENTA") }
+
                     }
                     "entry" -> {
                         Text("ENTRADA", fontSize = 28.sp)
@@ -176,7 +176,7 @@ fun CloudWarehouseScreen(back: () -> Unit) {
                         listOf("A" to 30,"B" to 20,"C" to 12,"D" to 6).forEachIndexed { i, cfg ->
                             Card(Modifier.fillMaxWidth().padding(8.dp)) { Column(Modifier.padding(16.dp)) { Text("TAMAÑO ${i+1}", fontWeight = FontWeight.Bold); Text("Prefijo: ${cfg.first}"); Text("Número de ubicaciones: ${cfg.second}") } }
                         }
-                        Text("Configuración compartida editable pendiente.")
+                        OutlinedButton({ confirm = "logout" }, Modifier.fillMaxWidth(), enabled = !busy) { Text("CERRAR SESIÓN") }
                     }
                 }
                 if (screen != "placed" && message.isNotBlank()) Text(message, color = if (message.startsWith("Operación no")) Color.Red else Green)
@@ -189,7 +189,9 @@ fun CloudWarehouseScreen(back: () -> Unit) {
         duplicate?.let { slot ->
             AlertDialog(onDismissRequest = { duplicate = null }, title = { Text("PAQUETE YA REGISTRADO", color = Color.Red) }, text = { Text("Ubicación actual: $slot", fontSize = 26.sp, color = Green) }, confirmButton = { TextButton({ duplicate = null; code = ""; go("home") }) { Text("ACEPTAR") } })
         }
-        if (confirm.isNotBlank()) {
+        if (confirm == "logout") {
+            AlertDialog(onDismissRequest = { confirm = "" }, title = { Text("CERRAR SESIÓN") }, text = { Text("¿Quieres cerrar la sesión de este dispositivo?") }, confirmButton = { TextButton({ logout() }) { Text("CONFIRMAR") } }, dismissButton = { TextButton({ confirm = "" }) { Text("CANCELAR") } })
+        } else if (confirm.isNotBlank()) {
             val action = confirm
             AlertDialog(onDismissRequest = { if (!busy) confirm = "" }, title = { Text(when(action) { "move" -> "MOVER PAQUETE"; "remove" -> "DAR DE BAJA PAQUETE"; else -> "CONFIRMAR ENTREGA" }) },
                 text = { Text("Ubicación: " + (selected?.let { loc(it) } ?: "No disponible") + if (action == "move") "\nDestino: $destination" else "\n¿Confirmas la salida del paquete?") },
