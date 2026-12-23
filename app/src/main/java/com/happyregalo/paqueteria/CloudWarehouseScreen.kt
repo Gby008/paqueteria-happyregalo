@@ -17,8 +17,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 
 @Composable
-fun CloudWarehouseScreen(back: () -> Unit, logout: () -> Unit) {
-    val warehouse = remember { CloudWarehouse() }
+fun CloudWarehouseScreen(establishment: String, back: () -> Unit, logout: () -> Unit) {
+    val warehouse = remember(establishment) { CloudWarehouse(establishment) }
     var screen by remember { mutableStateOf("home") }
     var packages by remember { mutableStateOf<List<Map<*, *>>>(emptyList()) }
     var cfg by remember { mutableStateOf(warehouse.config(null)) }
@@ -190,7 +190,7 @@ fun CloudWarehouseScreen(back: () -> Unit, logout: () -> Unit) {
                             }
                             item {
                                 Button({ execute(warehouse.saveConfig(draft)) { message = it } }, Modifier.fillMaxWidth(), enabled = online && !busy) { Text("GUARDAR CONFIGURACIÓN") }
-                                if (context.getDatabasePath("paqueteria.db").exists() && !context.getSharedPreferences("migration", 0).getBoolean("done", false)) OutlinedButton({ confirm = "import" }, Modifier.fillMaxWidth(), enabled = online && !busy) { Text("IMPORTAR ALMACÉN ORIGINAL") }
+                                if (establishment == "happyregalo" && context.getDatabasePath("paqueteria.db").exists() && !context.getSharedPreferences("migration", 0).getBoolean("done", false)) OutlinedButton({ confirm = "import" }, Modifier.fillMaxWidth(), enabled = online && !busy) { Text("IMPORTAR ALMACÉN ORIGINAL") }
                             }
                         }
                         OutlinedButton({ confirm = "logout" }, Modifier.fillMaxWidth(), enabled = !busy) { Text("CERRAR SESIÓN") }
