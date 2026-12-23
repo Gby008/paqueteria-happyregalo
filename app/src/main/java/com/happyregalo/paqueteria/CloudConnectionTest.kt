@@ -13,6 +13,7 @@ import com.google.firebase.firestore.Source
 fun CloudConnectionTest() {
     val auth = remember { FirebaseAuth.getInstance() }
     var warehouseOpen by remember { mutableStateOf(false) }
+    var establishment by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
@@ -21,15 +22,23 @@ fun CloudConnectionTest() {
     fun logout() { auth.signOut(); signedIn = false; warehouseOpen = false; password = ""; status = "" }
     fun verify() {
         busy = true
-        FirebaseFirestore.getInstance().collection("establishments").document("happyregalo").get(Source.SERVER)
+        val uid = auth.currentUser?.uid ?: run { busy = false; return }
+        val db = FirebaseFirestore.getInstance()
+        db.collection("accounts").document(uid).get(Source.SERVER)
+            .continueWithTask { task ->
+                val account = task.result
+                establishment = account.getString("establishmentId").orEmpty()
+                require(establishment.matches(Regex("[a-z0-9_-]{1,64}"))) { "Cuenta sin establecimiento" }
+                db.collection("establishments").document(establishment).get(Source.SERVER)
+            }
             .addOnSuccessListener { doc ->
                 busy = false
-                if (doc.exists() && doc.getBoolean("active") == true) warehouseOpen = true
+                if (doc.exists() && doc.getBoolean("active") == true && doc.getTimestamp("expiresAt")?.toDate()?.after(java.util.Date()) == true) warehouseOpen = true
                 else status = "Establecimiento no disponible"
             }.addOnFailureListener { busy = false; status = "No se pudo verificar el acceso. Comprueba conexión y permisos." }
     }
     LaunchedEffect(Unit) { if (signedIn) verify() }
-    if (warehouseOpen) { CloudWarehouseScreen(back = { warehouseOpen = false }, logout = { logout() }); return }
+    if (warehouseOpen) { CloudWarehouseScreen(establishment = establishment, back = { warehouseOpen = false }, logout = { logout() }); return }
     MaterialTheme(colorScheme = lightColorScheme(primary = Green)) {
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("PAKAY 2.0", style = MaterialTheme.typography.headlineMedium)
