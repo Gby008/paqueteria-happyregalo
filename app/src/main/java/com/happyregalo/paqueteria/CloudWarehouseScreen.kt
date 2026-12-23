@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,6 +21,10 @@ fun CloudWarehouseScreen(back: () -> Unit, logout: () -> Unit) {
     val warehouse = remember { CloudWarehouse() }
     var screen by remember { mutableStateOf("home") }
     var packages by remember { mutableStateOf<List<Map<*, *>>>(emptyList()) }
+    var cfg by remember { mutableStateOf(warehouse.config(null)) }
+    var draft by remember { mutableStateOf(cfg) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
     var online by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
@@ -40,9 +45,9 @@ fun CloudWarehouseScreen(back: () -> Unit, logout: () -> Unit) {
     fun normalize(s: String) = s.trim().replace(" ", "").uppercase(java.util.Locale.ROOT)
     fun free(n: Int): String? {
         val used = packages.map { loc(it) }.toSet()
-        return (1..listOf(30,20,12,6)[n-1]).map { listOf("A","B","C","D")[n-1] + it.toString().padStart(2,'0') }.firstOrNull { it !in used }
+        return warehouse.locations(cfg[n-1]).firstOrNull { it !in used }
     }
-    fun go(s: String) { screen = s; message = ""; confirm = "" }
+    fun go(s: String) { if (s == "config") draft = cfg; screen = s; message = ""; confirm = "" }
     fun search(raw: String) {
         val q = normalize(raw)
         val exact = packages.filter { id(it) == q }
@@ -71,6 +76,7 @@ fun CloudWarehouseScreen(back: () -> Unit, logout: () -> Unit) {
     DisposableEffect(warehouse) {
         val registration = warehouse.observe { doc, error ->
             online = error == null && doc != null && !doc.metadata.isFromCache && !doc.metadata.hasPendingWrites()
+            if (online && doc != null) cfg = warehouse.config(doc.data)
             if (online && doc != null) packages = (doc.get("packages") as? Map<*, *>)?.values?.mapNotNull { it as? Map<*, *> } ?: emptyList()
         }
         onDispose { registration.remove() }
@@ -173,15 +179,26 @@ fun CloudWarehouseScreen(back: () -> Unit, logout: () -> Unit) {
                     }
                     "config" -> {
                         Text("CONFIGURACIÓN", fontSize = 28.sp)
-                        listOf("A" to 30,"B" to 20,"C" to 12,"D" to 6).forEachIndexed { i, cfg ->
-                            Card(Modifier.fillMaxWidth().padding(8.dp)) { Column(Modifier.padding(16.dp)) { Text("TAMAÑO ${i+1}", fontWeight = FontWeight.Bold); Text("Prefijo: ${cfg.first}"); Text("Número de ubicaciones: ${cfg.second}") } }
+                        LazyColumn(Modifier.weight(1f)) {
+                            items(4) { i ->
+                                val item = draft[i]
+                                Text("TAMAÑO ${i+1}", fontWeight = FontWeight.Bold)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(item.prefix, { v -> draft = draft.toMutableList().also { it[i] = item.copy(prefix = v.uppercase().filter { c -> c in 'A'..'Z' }.take(3)) } }, label = { Text("Prefijo") }, modifier = Modifier.weight(1f), singleLine = true)
+                                    OutlinedTextField(item.count.toString(), { v -> draft = draft.toMutableList().also { it[i] = item.copy(count = v.filter(Char::isDigit).take(3).toIntOrNull() ?: 0) } }, label = { Text("Huecos") }, modifier = Modifier.weight(1f), singleLine = true)
+                                }
+                            }
+                            item {
+                                Button({ execute(warehouse.saveConfig(draft)) { message = it } }, Modifier.fillMaxWidth(), enabled = online && !busy) { Text("GUARDAR CONFIGURACIÓN") }
+                                if (context.getDatabasePath("paqueteria.db").exists() && !context.getSharedPreferences("migration", 0).getBoolean("done", false)) OutlinedButton({ confirm = "import" }, Modifier.fillMaxWidth(), enabled = online && !busy) { Text("IMPORTAR ALMACÉN ORIGINAL") }
+                            }
                         }
                         OutlinedButton({ confirm = "logout" }, Modifier.fillMaxWidth(), enabled = !busy) { Text("CERRAR SESIÓN") }
                     }
                 }
                 if (screen != "placed" && message.isNotBlank()) Text(message, color = if (message.startsWith("Operación no")) Color.Red else Green)
                 if (screen != "home") {
-                    if (screen in listOf("entry","recipient","size","move","config")) Spacer(Modifier.weight(1f))
+                    if (screen in listOf("entry","recipient","size","move")) Spacer(Modifier.weight(1f))
                     TextButton({ go("home") }, Modifier.fillMaxWidth(), enabled = !busy) { Text("VOLVER") }
                 }
             }
@@ -189,7 +206,22 @@ fun CloudWarehouseScreen(back: () -> Unit, logout: () -> Unit) {
         duplicate?.let { slot ->
             AlertDialog(onDismissRequest = { duplicate = null }, title = { Text("PAQUETE YA REGISTRADO", color = Color.Red) }, text = { Text("Ubicación actual: $slot", fontSize = 26.sp, color = Green) }, confirmButton = { TextButton({ duplicate = null; code = ""; go("home") }) { Text("ACEPTAR") } })
         }
-        if (confirm == "logout") {
+        if (confirm == "import") {
+            AlertDialog(onDismissRequest = { confirm = "" }, title = { Text("IMPORTAR PAQUETES") }, text = { Text("Se conservarán los códigos y ubicaciones originales. Si hay conflictos no se importará nada. Los datos locales no se borrarán.") }, confirmButton = { TextButton({
+                confirm = ""; busy = true
+                scope.launch {
+                    try {
+                        val db = AppDb.get(context)
+                        val local = db.packages().activeNow()
+                        val localCfg = db.config().all()
+                        execute(warehouse.importLocal(local, localCfg)) { result ->
+                            context.getSharedPreferences("migration", 0).edit().putBoolean("done", true).apply()
+                            message = result
+                        }
+                    } catch (e: Exception) { busy = false; message = "Operación no confirmada: " + e.message }
+                }
+            }) { Text("IMPORTAR") } }, dismissButton = { TextButton({ confirm = "" }) { Text("CANCELAR") } })
+        } else if (confirm == "logout") {
             AlertDialog(onDismissRequest = { confirm = "" }, title = { Text("CERRAR SESIÓN") }, text = { Text("¿Quieres cerrar la sesión de este dispositivo?") }, confirmButton = { TextButton({ logout() }) { Text("CONFIRMAR") } }, dismissButton = { TextButton({ confirm = "" }) { Text("CANCELAR") } })
         } else if (confirm.isNotBlank()) {
             val action = confirm
