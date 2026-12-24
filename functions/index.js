@@ -147,3 +147,24 @@ exports.createTestBillingPortal=onCall({region:"europe-west1",secrets:[stripeTes
  const session=await stripe.billingPortal.sessions.create({customer:sub.customer,return_url:origin.origin+"/?billing=returned"});
  return {url:session.url,test:true};
 });
+
+ // Permanent test claims; no discount is applied until checkout integration is complete.
+exports.reserveTestLaunchOffer=onCall({region:"europe-west1"},async request=>{
+ const uid=request.auth?.uid;
+ if(!uid||request.auth.token.email_verified!==true)throw new HttpsError("permission-denied","Verifica tu cuenta");
+ const db=getFirestore(),account=db.doc("accounts/"+uid),claim=db.doc("stripeTestPromoClaims/"+uid),counter=db.doc("stripeTestPromo/counter"),pricing=db.doc("commercial/pricing");
+ return db.runTransaction(async tx=>{
+  const [a,c,n,p]=await Promise.all([tx.get(account),tx.get(claim),tx.get(counter),tx.get(pricing)]);
+  const id=a.data()?.establishmentId;
+  if(typeof id!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(id))throw new HttpsError("failed-precondition","Almacén no asignado");
+  const [store,billing]=await Promise.all([tx.get(db.doc("establishments/"+id)),tx.get(db.doc("stripeTestBilling/"+id))]);
+  if(!store.exists||store.data().ownerUid!==uid||store.data().active!==true)throw new HttpsError("permission-denied","Solo el titular");
+  if(c.exists)return { ...c.data(),test:true };
+  if(billing.exists)throw new HttpsError("failed-precondition","Ya existe una suscripción");
+  const cfg=p.data(),used=n.data()?.used??0;
+  if(!cfg?.promoEnabled||!Number.isSafeInteger(cfg.promoLimit)||!Number.isSafeInteger(cfg.promoCents)||!Number.isSafeInteger(cfg.monthlyCents)||!Number.isSafeInteger(cfg.promoMonths)||cfg.promoMonths<1||cfg.promoCents<=0||cfg.promoCents>=cfg.monthlyCents||!Number.isSafeInteger(used)||used<0||used>=cfg.promoLimit)throw new HttpsError("failed-precondition","Promoción no disponible");
+  const data={warehouseId:id,position:used+1,promoCents:cfg.promoCents,monthlyCents:cfg.monthlyCents,months:cfg.promoMonths};
+  tx.create(claim,data);tx.set(counter,{used:used+1},{merge:true});
+  return {...data,test:true};
+ });
+});
