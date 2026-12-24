@@ -55,3 +55,43 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+
+  android-smoke:
+    name: Probar PAKAY en un Android emulado
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v4
+        with:
+          name: PAKAY-Comercial-Pruebas
+          path: apk
+      - run: npm --prefix functions ci
+      - name: Habilitar KVM en el runner
+        run: |
+          printf '%s\n' 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 360
+          disable-spellchecker: true
+          enable-hw-keyboard: true
+          script: >-
+            functions/node_modules/.bin/firebase --project demo-pakay emulators:exec --only auth,firestore,functions
+            "node functions/test/seed_android.js && python3 functions/test/android_emulator_smoke.py apk/app-debug.apk"

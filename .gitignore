@@ -11,3 +11,5 @@ functions/.secret.local
 node_modules/
 .firebase/
 *-debug.log
+
+__pycache__/

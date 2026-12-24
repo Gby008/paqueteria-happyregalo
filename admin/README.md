@@ -31,6 +31,8 @@ adb reverse tcp:8080 tcp:8080
 adb reverse tcp:5001 tcp:5001
 ```
 
+El flujo de GitHub Actions instala el APK en un Android emulado y comprueba el inicio de sesión, el alta de prueba, la entrada por teclado y la ubicación del paquete.
+
 La instalación de pruebas usa `com.happyregalo.paqueteria.comercial.debug`. La cámara, el OCR y los lectores físicos se comprueban con paquetes ficticios. El plazo de licencia se valida en el servidor. Tras caducar se pueden consultar y entregar los paquetes existentes.
 
 ## Stripe en su entorno de prueba
