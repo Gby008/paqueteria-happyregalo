@@ -76,10 +76,11 @@ exports.createTestCheckout=onCall({region:"europe-west1",secrets:[stripeTestKey]
  const coupon=promo?await stripe.coupons.create({amount_off:promo.monthlyCents-promo.promoCents,currency:"eur",duration:"repeating",duration_in_months:promo.months,name:"PAKAY lanzamiento (test)"},{idempotencyKey:"launch-coupon-"+uid}):null;
  const session=await stripe.checkout.sessions.create({
   ...(coupon?{discounts:[{coupon:coupon.id}]}:{}),
+  automatic_tax:{enabled:true},tax_id_collection:{enabled:true},billing_address_collection:"required",
   mode:"subscription",customer_email:request.auth.token.email,
-  client_reference_id:id,metadata:{warehouseId:id,plan,environment:"test"},
+  client_reference_id:id,metadata:{warehouseId:id,plan,environment:"test",ownerUid:uid},
   subscription_data:{metadata:{warehouseId:id,plan,environment:"test"}},
-  line_items:[{quantity:1,price_data:{currency:"eur",unit_amount:cents,recurring:{interval:plan==="annual"?"year":"month"},product_data:{name:"PAKAY "+(plan==="annual"?"anual":"mensual")+" (prueba técnica)"}}}],
+  line_items:[{quantity:1,price_data:{currency:"eur",tax_behavior:"exclusive",unit_amount:cents,recurring:{interval:plan==="annual"?"year":"month"},product_data:{name:"PAKAY "+(plan==="annual"?"anual":"mensual")+" (prueba técnica)"}}}],
   success_url:origin.origin+"/?checkout=test-success",cancel_url:origin.origin+"/?checkout=cancelled",expires_at:Math.floor(Date.now()/1000)+1800
  },{idempotencyKey:"checkout-"+attempt});
  await lock.update({sessionId:session.id});
