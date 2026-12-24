@@ -128,3 +128,22 @@ exports.stripeTestWebhook=onRequest({region:"europe-west1",secrets:[stripeTestKe
   return res.status(200).send("Test payment recorded");
  }catch(e){console.error("Stripe test event failed",event.id,e.message);return res.status(500).send("Retry");}
 });
+
+exports.createTestBillingPortal=onCall({region:"europe-west1",secrets:[stripeTestKey]},async request=>{
+ const uid=request.auth?.uid;
+ if(!uid||request.auth.token.email_verified!==true)throw new HttpsError("permission-denied","Verifica tu cuenta");
+ const db=getFirestore(),account=await db.doc("accounts/"+uid).get(),id=account.data()?.establishmentId;
+ if(typeof id!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(id))throw new HttpsError("failed-precondition","Almacén no asignado");
+ const [store,billing]=await Promise.all([db.doc("establishments/"+id).get(),db.doc("stripeTestBilling/"+id).get()]);
+ if(!store.exists||store.data().ownerUid!==uid)throw new HttpsError("permission-denied","Solo el titular puede gestionar la suscripción");
+ const sid=billing.data()?.subscriptionId;
+ if(typeof sid!=="string")throw new HttpsError("failed-precondition","No hay suscripción de prueba");
+ const key=stripeTestKey.value();
+ if(!key.startsWith("sk_test_"))throw new HttpsError("failed-precondition","Solo modo de prueba");
+ const origin=new URL(billingReturnOrigin.value());
+ if(origin.protocol!=="https:"||origin.pathname!=="/"||origin.search||origin.hash)throw new HttpsError("failed-precondition","URL de retorno inválida");
+ const stripe=require("stripe")(key),sub=await stripe.subscriptions.retrieve(sid);
+ if(sub.livemode||sub.metadata?.warehouseId!==id||sub.metadata?.environment!=="test"||typeof sub.customer!=="string")throw new HttpsError("permission-denied","Suscripción no válida");
+ const session=await stripe.billingPortal.sessions.create({customer:sub.customer,return_url:origin.origin+"/?billing=returned"});
+ return {url:session.url,test:true};
+});
