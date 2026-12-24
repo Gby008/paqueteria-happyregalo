@@ -54,12 +54,16 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-val Green = Color(0xFF00834E)
-val Magenta = Color(0xFFD81B60)
+val Green = Color(0xFF183153)
+val Magenta = Color(0xFF087F8C)
+val PakayBackground = Color(0xFFF2F5F9)
+fun pakayColors() = lightColorScheme(primary = Green, secondary = Magenta,
+    background = PakayBackground, surface = PakayBackground,
+    onPrimary = Color.White, onSecondary = Color.White)
 
 @Composable
 fun App() {
-    MaterialTheme(colorScheme = lightColorScheme(primary = Green, secondary = Magenta)) {
+    MaterialTheme(colorScheme = pakayColors()) {
         var screen by remember { mutableStateOf("home") }
         var found by remember { mutableStateOf<PackageEntity?>(null) }
         Surface(Modifier.fillMaxSize()) {
@@ -96,7 +100,7 @@ Spacer(Modifier.height(24.dp))
             "📍 ALMACÉN" to "store",
             "⚙️ CONFIGURACIÓN" to "config"
         ).forEach { (t, s) ->
-            Button({ go(s) }, Modifier.fillMaxWidth().height(72.dp)) {
+            Button({ go(s) }, Modifier.fillMaxWidth().height(72.dp), colors = ButtonDefaults.buttonColors(containerColor = if (s == "entry") Magenta else Green)) {
                 Text(t, fontSize = 20.sp)
             }
             Spacer(Modifier.height(14.dp))
