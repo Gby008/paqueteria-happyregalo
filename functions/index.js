@@ -117,6 +117,18 @@ exports.stripeTestWebhook=onRequest({region:"europe-west1",secrets:[stripeTestKe
    return res.status(200).send("Test subscription status recorded");
   }catch(e){console.error("Stripe status event failed",event.id,e.message);return res.status(500).send("Retry");}
  }
+ if(event.type==="checkout.session.expired"){
+  try{
+   const session=event.data.object,id=session.metadata?.warehouseId;
+   if(session.livemode||session.metadata?.environment!=="test"||typeof id!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(id))return res.status(200).send("Ignored");
+   const db=getFirestore(),lock=db.doc("stripeTestCheckoutLocks/"+id);
+   await db.runTransaction(async tx=>{
+    const l=await tx.get(lock);
+    if(l.exists&&l.data().sessionId===session.id)tx.delete(lock);
+   });
+   return res.status(200).send("Expired checkout released");
+  }catch(e){console.error("Checkout expiry failed",event.id,e.message);return res.status(500).send("Retry");}
+ }
  if(event.type!=="invoice.paid")return res.status(200).send("Ignored");
  try{
   const invoice=event.data.object;
