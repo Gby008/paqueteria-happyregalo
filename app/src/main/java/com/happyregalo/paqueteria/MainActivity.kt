@@ -80,7 +80,7 @@ fun App() {
 }
 
 @Composable
-fun Home(go: (String) -> Unit) {
+fun Home(entryEnabled: Boolean = true, go: (String) -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(20.dp).navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -100,7 +100,7 @@ Spacer(Modifier.height(24.dp))
             "📍 ALMACÉN" to "store",
             "⚙️ CONFIGURACIÓN" to "config"
         ).forEach { (t, s) ->
-            Button({ go(s) }, Modifier.fillMaxWidth().height(72.dp), colors = ButtonDefaults.buttonColors(containerColor = if (s == "entry") Magenta else Green)) {
+            Button({ go(s) }, Modifier.fillMaxWidth().height(72.dp), enabled = s != "entry" || entryEnabled, colors = ButtonDefaults.buttonColors(containerColor = if (s == "entry") Magenta else Green)) {
                 Text(t, fontSize = 20.sp)
             }
             Spacer(Modifier.height(14.dp))
