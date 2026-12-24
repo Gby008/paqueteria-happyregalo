@@ -64,6 +64,15 @@ exports.createTestCheckout=onCall({region:"europe-west1",secrets:[stripeTestKey]
  const origin=new URL(billingReturnOrigin.value());
  if(origin.protocol!=="https:"||origin.pathname!=="/"||origin.search||origin.hash)throw new HttpsError("failed-precondition","URL de retorno inválida");
  const stripe=require("stripe")(key);
+ const lock=db.doc("stripeTestCheckoutLocks/"+id),billing=db.doc("stripeTestBilling/"+id);
+ const attempt=await db.runTransaction(async tx=>{
+  const [l,b]=await Promise.all([tx.get(lock),tx.get(billing)]);
+  if(b.exists)throw new HttpsError("failed-precondition","Gestiona tu suscripción existente desde el portal");
+  if(l.exists)throw new HttpsError("failed-precondition","Ya existe un intento de contratación; requiere revisión antes de repetir");
+  const attemptId=db.collection("stripeTestCheckoutAttempts").doc().id;
+  tx.create(lock,{attemptId,plan,createdAt:FieldValue.serverTimestamp()});
+  return attemptId;
+ });
  const coupon=promo?await stripe.coupons.create({amount_off:promo.monthlyCents-promo.promoCents,currency:"eur",duration:"repeating",duration_in_months:promo.months,name:"PAKAY lanzamiento (test)"},{idempotencyKey:"launch-coupon-"+uid}):null;
  const session=await stripe.checkout.sessions.create({
   ...(coupon?{discounts:[{coupon:coupon.id}]}:{}),
@@ -71,8 +80,9 @@ exports.createTestCheckout=onCall({region:"europe-west1",secrets:[stripeTestKey]
   client_reference_id:id,metadata:{warehouseId:id,plan,environment:"test"},
   subscription_data:{metadata:{warehouseId:id,plan,environment:"test"}},
   line_items:[{quantity:1,price_data:{currency:"eur",unit_amount:cents,recurring:{interval:plan==="annual"?"year":"month"},product_data:{name:"PAKAY "+(plan==="annual"?"anual":"mensual")+" (prueba técnica)"}}}],
-  success_url:origin.origin+"/?checkout=test-success",cancel_url:origin.origin+"/?checkout=cancelled"
- });
+  success_url:origin.origin+"/?checkout=test-success",cancel_url:origin.origin+"/?checkout=cancelled",expires_at:Math.floor(Date.now()/1000)+1800
+ },{idempotencyKey:"checkout-"+attempt});
+ await lock.update({sessionId:session.id});
  return {url:session.url,test:true};
 });
 
