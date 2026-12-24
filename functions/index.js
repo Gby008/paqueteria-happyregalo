@@ -42,3 +42,32 @@ exports.registerTrial=onCall({region:"europe-west1"},async request=>{
   return {establishmentId:id};
  });
 });
+
+const {defineSecret,defineString}=require("firebase-functions/params");
+const stripeTestKey=defineSecret("STRIPE_TEST_SECRET_KEY");
+const billingReturnOrigin=defineString("BILLING_RETURN_ORIGIN");
+exports.createTestCheckout=onCall({region:"europe-west1",secrets:[stripeTestKey]},async request=>{
+ const uid=request.auth?.uid;
+ if(!uid||request.auth.token.email_verified!==true)throw new HttpsError("permission-denied","Verifica tu cuenta");
+ const plan=request.data?.plan;
+ if(!["monthly","annual"].includes(plan))throw new HttpsError("invalid-argument","Modalidad inválida");
+ const db=getFirestore(),a=await db.doc("accounts/"+uid).get(),id=a.data()?.establishmentId;
+ if(typeof id!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(id))throw new HttpsError("failed-precondition","Almacén no asignado");
+ const [store,pricing]=await Promise.all([db.doc("establishments/"+id).get(),db.doc("commercial/pricing").get()]);
+ if(!store.exists||store.data().active!==true||store.data().ownerUid!==uid)throw new HttpsError("permission-denied","Solo el titular puede contratar");
+ const cents=pricing.data()?.[plan==="monthly"?"monthlyCents":"annualCents"];
+ if(!Number.isSafeInteger(cents)||cents<=0)throw new HttpsError("failed-precondition","Tarifa no configurada");
+ const key=stripeTestKey.value();
+ if(!key.startsWith("sk_test_"))throw new HttpsError("failed-precondition","Solo se permiten pagos de prueba");
+ const origin=new URL(billingReturnOrigin.value());
+ if(origin.protocol!=="https:"||origin.pathname!=="/"||origin.search||origin.hash)throw new HttpsError("failed-precondition","URL de retorno inválida");
+ const stripe=require("stripe")(key);
+ const session=await stripe.checkout.sessions.create({
+  mode:"subscription",customer_email:request.auth.token.email,
+  client_reference_id:id,metadata:{warehouseId:id,plan,environment:"test"},
+  subscription_data:{metadata:{warehouseId:id,plan,environment:"test"}},
+  line_items:[{quantity:1,price_data:{currency:"eur",unit_amount:cents,recurring:{interval:plan==="monthly"?"month":"year"},product_data:{name:"PAKAY "+(plan==="monthly"?"mensual":"anual")+" (prueba técnica)"}}}],
+  success_url:origin.origin+"/?checkout=test-success",cancel_url:origin.origin+"/?checkout=cancelled"
+ });
+ return {url:session.url,test:true};
+});
