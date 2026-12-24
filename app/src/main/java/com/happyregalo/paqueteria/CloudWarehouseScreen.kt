@@ -83,7 +83,7 @@ fun CloudWarehouseScreen(establishment: String, back: () -> Unit, logout: () -> 
     }
     BackHandler { if (!busy) { if (screen == "home") back() else go(if (screen == "scan") { if (scanMode == "entry") "entry" else if (scanMode == "name") "recipient" else "find" } else "home") } }
     val selected = packages.firstOrNull { id(it) == selectedId }
-    MaterialTheme(colorScheme = lightColorScheme(primary = Green, secondary = Magenta)) {
+    MaterialTheme(colorScheme = pakayColors()) {
         Surface(Modifier.fillMaxSize()) {
             if (screen == "scan") {
                 Scanner(scanMode == "ocr" || scanMode == "name", nameOcr = scanMode == "name") { raw -> if (scanMode == "entry") entryRead(raw) else if (scanMode == "name") { recipient = raw.take(120); go("recipient") } else { go("find"); query = raw; search(raw) } }
