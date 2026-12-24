@@ -26,6 +26,21 @@ fun CloudWarehouseScreen(establishment: String, back: () -> Unit, logout: () -> 
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var online by remember { mutableStateOf(false) }
+    var licenseConfirmed by remember { mutableStateOf(false) }
+    var expiry by remember { mutableStateOf<Long?>(null) }
+    var start by remember { mutableStateOf<Long?>(null) }
+    var clock by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { clock = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
+    val licensed = licenseConfirmed && (start ?: Long.MIN_VALUE) <= clock && (expiry ?: Long.MAX_VALUE) > clock
+    DisposableEffect(establishment) {
+        val listener = com.google.firebase.firestore.FirebaseFirestore.getInstance().collection("establishments").document(establishment).addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { doc, error ->
+            licenseConfirmed = error == null && doc != null && doc.exists() && !doc.metadata.isFromCache && doc.getBoolean("active") == true
+            expiry = doc?.getTimestamp("expiresAt")?.toDate()?.time
+            start = doc?.getTimestamp("startsAt")?.toDate()?.time
+            if (expiry == null && establishment != "happyregalo") licenseConfirmed = false
+        }
+        onDispose { listener.remove() }
+    }
     var busy by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
     var recipient by remember { mutableStateOf("") }
@@ -89,11 +104,13 @@ fun CloudWarehouseScreen(establishment: String, back: () -> Unit, logout: () -> 
                 Scanner(scanMode == "ocr" || scanMode == "name", nameOcr = scanMode == "name") { raw -> if (scanMode == "entry") entryRead(raw) else if (scanMode == "name") { recipient = raw.take(120); go("recipient") } else { go("find"); query = raw; search(raw) } }
             } else Column(Modifier.fillMaxSize().systemBarsPadding().padding(20.dp)) {
                 if (!online) Text("SIN CONEXIÓN CONFIRMADA · Solo consulta", color = Color.Red)
+                if (!licensed) Text(if (licenseConfirmed) "LICENCIA NO VIGENTE · Puedes localizar y entregar paquetes." else "Verificando licencia…", color = Color.Red)
+                else expiry?.let { val days = ((it - clock + 86399999L) / 86400000L); if (days <= 7) Text("Tu licencia vence en $days días.", color = Magenta) }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 when (screen) {
                     "home" -> {
                         Text("PAKAY 2.0", color = Green)
-                        Box(Modifier.weight(1f)) { Home { s -> go(s); if (s == "entry") { code = ""; recipient = ""; scan("entry") }; if (s == "find") { query = ""; matches = emptyList() } } }
+                        Box(Modifier.weight(1f)) { Home(entryEnabled = licensed && online) { s -> go(s); if (s == "entry") { code = ""; recipient = ""; scan("entry") }; if (s == "find") { query = ""; matches = emptyList() } } }
 
                     }
                     "entry" -> {
@@ -118,7 +135,7 @@ fun CloudWarehouseScreen(establishment: String, back: () -> Unit, logout: () -> 
                         Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                             Text("COLOCAR EN", fontSize = 25.sp)
                             Text(free(size) ?: "SIN HUECO", fontSize = 56.sp, color = Green)
-                            Button({ execute(warehouse.enter(code,size,recipient)) { slot -> message = slot; screen = "placed" } }, enabled = online && !busy && free(size) != null) { Text("ACEPTAR") }
+                            Button({ execute(warehouse.enter(code,size,recipient)) { slot -> message = slot; screen = "placed" } }, enabled = licensed && online && !busy && free(size) != null) { Text("ACEPTAR") }
                             OutlinedButton({ go("size") }, enabled = !busy) { Text("CAMBIAR TAMAÑO") }
                         }
                     }
@@ -160,7 +177,7 @@ fun CloudWarehouseScreen(establishment: String, back: () -> Unit, logout: () -> 
                                         if (name(p).isNotBlank()) Text(name(p))
                                     }
                                     Column {
-                                        Button({ selectedId = id(p); destination = free((p["size"] as Number).toInt()).orEmpty(); go("move") }, enabled = online && !busy) { Text("MOVER") }
+                                        Button({ selectedId = id(p); destination = free((p["size"] as Number).toInt()).orEmpty(); go("move") }, enabled = licensed && online && !busy) { Text("MOVER") }
                                         OutlinedButton({ selectedId = id(p); confirm = "remove" }, enabled = online && !busy) { Text("DAR DE BAJA") }
                                     }
                                 }
@@ -174,7 +191,7 @@ fun CloudWarehouseScreen(establishment: String, back: () -> Unit, logout: () -> 
                         Text(destination.ifBlank { "SIN HUECO" }, fontSize = 28.sp, color = Green)
                         Button({ destination = selected?.let { free((it["size"] as Number).toInt()) }.orEmpty() }, Modifier.fillMaxWidth()) { Text("USAR UBICACIÓN PROPUESTA") }
                         OutlinedTextField(destination, { destination = it.uppercase().trim() }, label = { Text("Otra ubicación") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                        Button({ confirm = "move" }, Modifier.fillMaxWidth(), enabled = online && !busy && selected != null && destination.isNotBlank() && destination != selected?.let { loc(it) }) { Text("MOVER") }
+                        Button({ confirm = "move" }, Modifier.fillMaxWidth(), enabled = licensed && online && !busy && selected != null && destination.isNotBlank() && destination != selected?.let { loc(it) }) { Text("MOVER") }
                         OutlinedButton({ go("store") }, Modifier.fillMaxWidth(), enabled = !busy) { Text("CANCELAR") }
                     }
                     "config" -> {
@@ -189,8 +206,8 @@ fun CloudWarehouseScreen(establishment: String, back: () -> Unit, logout: () -> 
                                 }
                             }
                             item {
-                                Button({ execute(warehouse.saveConfig(draft)) { message = it } }, Modifier.fillMaxWidth(), enabled = online && !busy) { Text("GUARDAR CONFIGURACIÓN") }
-                                if (establishment == "happyregalo" && context.getDatabasePath("paqueteria.db").exists() && !context.getSharedPreferences("migration", 0).getBoolean("done", false)) OutlinedButton({ confirm = "import" }, Modifier.fillMaxWidth(), enabled = online && !busy) { Text("IMPORTAR ALMACÉN ORIGINAL") }
+                                Button({ execute(warehouse.saveConfig(draft)) { message = it } }, Modifier.fillMaxWidth(), enabled = licensed && online && !busy) { Text("GUARDAR CONFIGURACIÓN") }
+                                if (establishment == "happyregalo" && context.getDatabasePath("paqueteria.db").exists() && !context.getSharedPreferences("migration", 0).getBoolean("done", false)) OutlinedButton({ confirm = "import" }, Modifier.fillMaxWidth(), enabled = licensed && online && !busy) { Text("IMPORTAR ALMACÉN ORIGINAL") }
                             }
                         }
                         OutlinedButton({ confirm = "logout" }, Modifier.fillMaxWidth(), enabled = !busy) { Text("CERRAR SESIÓN") }
@@ -231,7 +248,7 @@ fun CloudWarehouseScreen(establishment: String, back: () -> Unit, logout: () -> 
                     confirm = ""
                     if (action == "move") execute(warehouse.move(selectedId,destination)) { slot -> go("store"); message = "PAQUETE MOVIDO A $slot" }
                     else execute(warehouse.deliver(selectedId)) { slot -> go(if (action == "remove") "store" else "home"); message = "HUECO $slot LIBERADO" }
-                }, enabled = online && !busy && selected != null) { Text("CONFIRMAR") } },
+                }, enabled = online && !busy && selected != null && (action != "move" || licensed)) { Text("CONFIRMAR") } },
                 dismissButton = { TextButton({ confirm = "" }, enabled = !busy) { Text("CANCELAR") } })
         }
     }
