@@ -29,6 +29,18 @@ service cloud.firestore {
         && [s[0].prefix,s[1].prefix,s[2].prefix,s[3].prefix].toSet().size() == 4
         && s[0].count + s[1].count + s[2].count + s[3].count <= 300;
     }
+    match /commercial/pricing {
+      allow get: if request.auth != null;
+      allow create, update: if admin()
+        && request.resource.data.keys().hasOnly(['monthlyCents','annualCents','promoCents','promoMonths','promoLimit','promoEnabled'])
+        && request.resource.data.monthlyCents is int && request.resource.data.monthlyCents > 0
+        && request.resource.data.annualCents is int && request.resource.data.annualCents > 0
+        && request.resource.data.promoCents is int && request.resource.data.promoCents > 0
+        && request.resource.data.promoCents <= request.resource.data.monthlyCents
+        && request.resource.data.promoMonths is int && request.resource.data.promoMonths in [1,2,3,4,5,6,7,8,9,10,11,12]
+        && request.resource.data.promoLimit is int && request.resource.data.promoLimit >= 0
+        && request.resource.data.promoEnabled is bool;
+    }
     match /admins/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid;
     }
