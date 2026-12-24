@@ -83,6 +83,26 @@ exports.stripeTestWebhook=onRequest({region:"europe-west1",secrets:[stripeTestKe
  try{event=stripe.webhooks.constructEvent(req.rawBody,req.headers["stripe-signature"],stripeWebhookSecret.value());}
  catch(e){return res.status(400).send("Invalid signature");}
  if(event.livemode)return res.status(400).send("Test mode required");
+ if(["customer.subscription.updated","customer.subscription.deleted","invoice.payment_failed"].includes(event.type)){
+  try{
+   const obj=event.data.object;
+   const sid=event.type==="invoice.payment_failed"?(obj.parent?.subscription_details?.subscription||obj.subscription):obj.id;
+   if(typeof sid!=="string")return res.status(200).send("Ignored");
+   const sub=await stripe.subscriptions.retrieve(sid);
+   const id=sub.metadata?.warehouseId;
+   if(sub.livemode||sub.metadata?.environment!=="test"||typeof id!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(id))return res.status(200).send("Ignored");
+   const db=getFirestore(),billing=db.doc("stripeTestBilling/"+id),receipt=db.doc("stripeTestEvents/"+event.id);
+   await db.runTransaction(async tx=>{
+    const [b,e]=await Promise.all([tx.get(billing),tx.get(receipt)]);
+    if(e.exists)return;
+    if(!b.exists||b.data().subscriptionId!==sid)return;
+    const previous=b.data().lastStatusEvent||0;
+    if(event.created>=previous)tx.set(billing,{subscriptionStatus:sub.status,cancelAtPeriodEnd:sub.cancel_at_period_end===true,lastStatusEvent:event.created,updatedAt:FieldValue.serverTimestamp()},{merge:true});
+    tx.create(receipt,{warehouseId:id,eventType:event.type,receivedAt:FieldValue.serverTimestamp()});
+   });
+   return res.status(200).send("Test subscription status recorded");
+  }catch(e){console.error("Stripe status event failed",event.id,e.message);return res.status(500).send("Retry");}
+ }
  if(event.type!=="invoice.paid")return res.status(200).send("Ignored");
  try{
   const invoice=event.data.object;
