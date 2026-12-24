@@ -73,7 +73,7 @@ exports.createTestCheckout=onCall({region:"europe-west1",secrets:[stripeTestKey]
   tx.create(lock,{attemptId,plan,createdAt:FieldValue.serverTimestamp()});
   return attemptId;
  });
- const coupon=promo?await stripe.coupons.create({amount_off:promo.monthlyCents-promo.promoCents,currency:"eur",duration:"repeating",duration_in_months:promo.months,name:"PAKAY lanzamiento (test)"},{idempotencyKey:"launch-coupon-"+uid}):null;
+ const coupon=promo?await stripe.coupons.create({amount_off:promo.monthlyCents-promo.promoCents,currency:"eur",duration:"repeating",duration_in_months:promo.months,name:"PAKAY lanzamiento (test)"},{idempotencyKey:"launch-coupon-"+attempt}):null;
  const session=await stripe.checkout.sessions.create({
   ...(coupon?{discounts:[{coupon:coupon.id}]}:{}),
   automatic_tax:{enabled:true},tax_id_collection:{enabled:true},billing_address_collection:"required",
@@ -125,7 +125,16 @@ exports.stripeTestWebhook=onRequest({region:"europe-west1",secrets:[stripeTestKe
    const db=getFirestore(),lock=db.doc("stripeTestCheckoutLocks/"+id);
    await db.runTransaction(async tx=>{
     const l=await tx.get(lock);
-    if(l.exists&&l.data().sessionId===session.id)tx.delete(lock);
+    if(!l.exists||l.data().sessionId!==session.id)return;
+    const uid=session.metadata?.ownerUid;
+    if(session.metadata?.plan==="launch"&&typeof uid==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(uid)){
+     const claim=db.doc("stripeTestPromoClaims/"+uid),counter=db.doc("stripeTestPromo/counter"),billing=db.doc("stripeTestBilling/"+id);
+     const [c,n,b]=await Promise.all([tx.get(claim),tx.get(counter),tx.get(billing)]);
+     if(c.exists&&c.data().warehouseId===id&&!b.exists){
+      tx.delete(claim);tx.set(counter,{used:Math.max(0,(n.data()?.used??0)-1)},{merge:true});
+     }
+    }
+    tx.delete(lock);
    });
    return res.status(200).send("Expired checkout released");
   }catch(e){console.error("Checkout expiry failed",event.id,e.message);return res.status(500).send("Retry");}
