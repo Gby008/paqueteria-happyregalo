@@ -22,7 +22,7 @@ fun CloudConnectionTest() {
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var signedIn by remember { mutableStateOf(auth.currentUser != null) }
-    fun logout() { auth.signOut(); signedIn = false; warehouseOpen = false; password = ""; status = "" }
+    fun logout() { auth.signOut(); signedIn = false; warehouseOpen = false; password = ""; status = ""; needsSetup = false; establishment = "" }
     fun verify() {
         busy = true
         val uid = auth.currentUser?.uid ?: run { busy = false; return }
@@ -38,7 +38,7 @@ fun CloudConnectionTest() {
             }
             .addOnSuccessListener { doc ->
                 busy = false
-                if (doc.exists() && doc.getBoolean("active") == true && doc.getTimestamp("expiresAt")?.toDate()?.after(java.util.Date()) == true) warehouseOpen = true
+                if (doc.exists() && doc.getBoolean("active") == true) warehouseOpen = true
                 else status = "Establecimiento no disponible"
             }.addOnFailureListener { busy = false; status = "No se pudo verificar el acceso. Comprueba conexión y permisos." }
     }
