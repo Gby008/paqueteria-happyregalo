@@ -44,9 +44,13 @@ fun CloudConnectionTest() {
     }
     LaunchedEffect(Unit) { if (signedIn) verify() }
     if (warehouseOpen) { CloudWarehouseScreen(establishment = establishment, back = { warehouseOpen = false }, logout = { logout() }); return }
-    MaterialTheme(colorScheme = lightColorScheme(primary = Green)) {
+    MaterialTheme(colorScheme = pakayColors()) {
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("PAKAY 2.0", style = MaterialTheme.typography.headlineMedium)
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(R.drawable.pakay_logo),
+                contentDescription = "PAKAY",
+                modifier = Modifier.fillMaxWidth().height(120.dp)
+            )
             if (!signedIn) {
                 if (registering) Text("Prueba gratuita de 30 días")
                 OutlinedTextField(email, { email = it }, label = { Text("Correo electrónico") }, singleLine = true)
