@@ -1,0 +1,13 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "stripeTestCheckoutLocks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "plan", "order": "ASCENDING" },
+        { "fieldPath": "expires", "order": "ASCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

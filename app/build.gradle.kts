@@ -1,10 +1,19 @@
 plugins {
-    id("com.google.gms.google-services")
+    id("com.google.gms.google-services") apply false
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
+
+if (file("google-services.json").isFile) apply(plugin = "com.google.gms.google-services")
+
+val emulatorHost = providers.gradleProperty("pakayEmulatorHost").orElse("10.0.2.2").get()
+require(emulatorHost in setOf("10.0.2.2", "127.0.0.1", "localhost")) {
+    "Use the Android emulator or adb reverse for the PAKAY Firebase emulators."
+}
+val testProjectId = providers.gradleProperty("pakayTestProjectId").orElse("").get()
+require(testProjectId.isEmpty() || (testProjectId.matches(Regex("[a-z][a-z0-9-]{4,29}")) && testProjectId != "pakay-e8893"))
 
 android {
     namespace = "com.happyregalo.paqueteria"
@@ -20,36 +29,27 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.happyregalo.paqueteria"
+        applicationId = "com.happyregalo.paqueteria.comercial"
         minSdk = 26
         targetSdk = 35
         versionCode = 4
-        versionName = "2.0"
+        versionName = "2.0-comercial"
+        buildConfigField("String", "PAKAY_EMULATOR_HOST", "\"$emulatorHost\"")
+        buildConfigField("String", "PAKAY_TEST_PROJECT_ID", "\"$testProjectId\"")
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
 
-    signingConfigs {
-        create("release") {
-            storeFile = file(
-                System.getenv("PAKAY_KEYSTORE_PATH")
-                    ?: "pakay-release.keystore"
-            )
-            storePassword = System.getenv("PAKAY_STORE_PASSWORD") ?: ""
-            keyAlias = System.getenv("PAKAY_KEY_ALIAS") ?: ""
-            keyPassword = System.getenv("PAKAY_KEY_PASSWORD") ?: ""
-        }
-    }
-
     buildTypes {
-        getByName("release") {
-            signingConfig = signingConfigs.getByName("release")
+        getByName("debug") {
+            applicationIdSuffix = ".debug"
         }
     }
 }
@@ -67,6 +67,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
     implementation("androidx.camera:camera-core:1.4.1")
     implementation("androidx.camera:camera-camera2:1.4.1")
     implementation("androidx.camera:camera-lifecycle:1.4.1")

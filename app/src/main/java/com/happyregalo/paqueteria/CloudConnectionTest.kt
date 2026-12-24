@@ -1,95 +1,181 @@
 package com.happyregalo.paqueteria
+
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+
+private data class Establishment(val id: String, val name: String, val active: Boolean)
 
 @Composable
 fun CloudConnectionTest() {
-    val auth = remember { FirebaseAuth.getInstance() }
+    val auth = PakayFirebase.auth
+    val db = PakayFirebase.db
+    val scope = rememberCoroutineScope()
     var registering by remember { mutableStateOf(false) }
     var storeName by remember { mutableStateOf("") }
     var needsSetup by remember { mutableStateOf(false) }
-    var warehouseOpen by remember { mutableStateOf(false) }
-    var establishment by remember { mutableStateOf("") }
+    var stores by remember { mutableStateOf<List<Establishment>>(emptyList()) }
+    var selected by remember { mutableStateOf<Establishment?>(null) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var signedIn by remember { mutableStateOf(auth.currentUser != null) }
-    fun logout() { auth.signOut(); signedIn = false; warehouseOpen = false; password = ""; status = ""; needsSetup = false; establishment = "" }
-    fun verify() {
+    var verified by remember { mutableStateOf(auth.currentUser?.isEmailVerified == true) }
+
+    fun run(fallback: String, work: suspend () -> Unit) {
+        if (busy) return
         busy = true
-        val uid = auth.currentUser?.uid ?: run { busy = false; return }
-        val db = FirebaseFirestore.getInstance()
-        db.collection("accounts").document(uid).get(Source.SERVER)
-            .continueWithTask { task ->
-                val account = task.result
-                if (!account.exists()) { needsSetup = true; throw IllegalStateException("Cuenta pendiente de alta") }
-                needsSetup = false
-                establishment = account.getString("establishmentId").orEmpty()
-                require(establishment.matches(Regex("[a-z0-9_-]{1,64}"))) { "Cuenta sin establecimiento" }
-                db.collection("establishments").document(establishment).get(Source.SERVER)
-            }
-            .addOnSuccessListener { doc ->
-                busy = false
-                if (doc.exists() && doc.getBoolean("active") == true) warehouseOpen = true
-                else status = "Establecimiento no disponible"
-            }.addOnFailureListener { busy = false; status = "No se pudo verificar el acceso. Comprueba conexión y permisos." }
+        status = ""
+        scope.launch {
+            try { work() }
+            catch (error: CancellationException) { throw error }
+            catch (error: Exception) {
+                status = (error as? com.google.firebase.functions.FirebaseFunctionsException)?.message ?: fallback
+            } finally { busy = false }
+        }
     }
-    LaunchedEffect(Unit) { if (signedIn) verify() }
-    if (warehouseOpen) { CloudWarehouseScreen(establishment = establishment, back = { warehouseOpen = false }, logout = { logout() }); return }
-    MaterialTheme(colorScheme = pakayColors()) {
-        Column(Modifier.fillMaxSize().systemBarsPadding().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            androidx.compose.foundation.Image(
-                painter = androidx.compose.ui.res.painterResource(R.drawable.pakay_logo),
-                contentDescription = "PAKAY",
-                modifier = Modifier.fillMaxWidth().height(120.dp)
+
+    suspend fun refresh(openOnlyStore: Boolean = false) {
+        val user = auth.currentUser ?: return
+        user.reload().await()
+        verified = user.isEmailVerified
+        if (!verified) {
+            status = "Verifica tu correo para acceder al almacén."
+            return
+        }
+        user.getIdToken(true).await()
+        val account = db.collection("accounts").document(user.uid).get(Source.SERVER).await()
+        needsSetup = !account.exists()
+        if (needsSetup) return
+        val idPattern = Regex("[A-Za-z0-9_-]{1,128}")
+        val ids = (listOf(account.getString("establishmentId")) +
+            (account.get("establishmentIds") as? List<*>)?.filterIsInstance<String>().orEmpty())
+            .filterNotNull().distinct().filter { it.matches(idPattern) }
+        stores = coroutineScope {
+            ids.map { id ->
+                async {
+                    val doc = db.collection("establishments").document(id).get(Source.SERVER).await()
+                    Establishment(id, doc.getString("name") ?: id, doc.getBoolean("active") == true)
+                }
+            }.awaitAll().sortedBy { it.name }
+        }
+        if (stores.none { it.active }) status = "Tu cuenta no tiene establecimientos activos."
+        if (openOnlyStore && stores.size == 1) selected = stores.single().takeIf { it.active }
+    }
+
+    fun logout() {
+        auth.signOut()
+        signedIn = false
+        verified = false
+        selected = null
+        stores = emptyList()
+        password = ""
+        storeName = ""
+        status = ""
+        needsSetup = false
+    }
+
+    LaunchedEffect(Unit) {
+        if (signedIn) run("No se pudo verificar el acceso. Comprueba la conexión.") { refresh(true) }
+    }
+    selected?.let { store ->
+        key(store.id) {
+            CloudWarehouseScreen(
+                establishment = store.id, establishmentName = store.name,
+                back = { selected = null }, logout = ::logout,
             )
+        }
+        return
+    }
+
+    MaterialTheme(colorScheme = pakayColors()) {
+        Column(
+            Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Image(painterResource(R.drawable.pakay_logo), "PAKAY", Modifier.fillMaxWidth().height(114.dp))
             if (!signedIn) {
-                if (registering) Text("Prueba gratuita de 30 días")
+                if (registering) Text("Prueba gratuita de 30 días sin tarjeta", style = MaterialTheme.typography.titleLarge)
                 OutlinedTextField(email, { email = it }, label = { Text("Correo electrónico") }, singleLine = true)
-                OutlinedTextField(password, { password = it }, label = { Text("Contraseña") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                OutlinedTextField(password, { password = it }, label = { Text("Contraseña") },
+                    visualTransformation = PasswordVisualTransformation(), singleLine = true)
                 Button({
-                    busy = true
-                    if (registering) {
-                        auth.createUserWithEmailAndPassword(email.trim(), password).addOnSuccessListener { result ->
-                            password = ""; signedIn = true; needsSetup = true; busy = false
-                            result.user?.sendEmailVerification()?.addOnSuccessListener { status = "Revisa tu correo y verifica la cuenta." }?.addOnFailureListener { status = "No se pudo enviar el correo. Puedes reenviarlo." }
-                        }.addOnFailureListener { busy = false; status = "No se pudo crear la cuenta." }
-                    } else auth.signInWithEmailAndPassword(email.trim(), password).addOnSuccessListener { password = ""; signedIn = true; verify() }
-                        .addOnFailureListener { busy = false; status = "No se pudo iniciar sesión. Comprueba tus datos." }
-                }, enabled = !busy && email.isNotBlank() && password.isNotBlank()) { Text(if (registering) "CREAR CUENTA" else "INICIAR SESIÓN") }
-                TextButton({ registering = !registering }, enabled = !busy) { Text(if (registering) "Ya tengo cuenta" else "Crear cuenta gratuita") }
+                    if (registering) run("No se pudo completar el alta. Revisa el correo y la contraseña.") {
+                        val result = auth.createUserWithEmailAndPassword(email.trim(), password).await()
+                        password = ""
+                        signedIn = true
+                        result.user?.sendEmailVerification()?.await()
+                        status = "Revisa tu correo y verifica la cuenta."
+                    } else run("No se pudo iniciar sesión. Comprueba tus datos y la conexión.") {
+                        auth.signInWithEmailAndPassword(email.trim(), password).await()
+                        password = ""
+                        signedIn = true
+                        refresh(true)
+                    }
+                }, enabled = !busy && email.isNotBlank() && password.isNotBlank()) {
+                    Text(if (registering) "CREAR CUENTA" else "INICIAR SESIÓN")
+                }
+                TextButton({ registering = !registering }, enabled = !busy) {
+                    Text(if (registering) "Ya tengo cuenta" else "Crear cuenta gratuita")
+                }
+                if (!registering) TextButton({
+                    run("No se pudo solicitar la recuperación.") {
+                        auth.sendPasswordResetEmail(email.trim()).await()
+                        status = "Revisa tu correo para recuperar la contraseña."
+                    }
+                }, enabled = !busy && email.isNotBlank()) { Text("RECUPERAR CONTRASEÑA") }
             } else {
-                if (needsSetup) {
-                    OutlinedTextField(storeName, { storeName = it }, label = { Text("Nombre del establecimiento") })
+                if (!verified) {
+                    Text("Verifica tu correo electrónico")
+                    Button({ run("No se pudo comprobar el correo.") { refresh(true) } }, enabled = !busy) {
+                        Text("YA HE VERIFICADO MI CORREO")
+                    }
+                    TextButton({
+                        run("No se pudo enviar el correo.") {
+                            auth.currentUser?.sendEmailVerification()?.await()
+                            status = "Correo de verificación solicitado."
+                        }
+                    }, enabled = !busy) { Text("REENVIAR VERIFICACIÓN") }
+                } else if (needsSetup) {
+                    OutlinedTextField(storeName, { storeName = it.take(100) },
+                        label = { Text("Nombre del establecimiento") }, singleLine = true)
                     Button({
-                        busy = true
-                        val user = auth.currentUser
-                        if (user == null) { busy = false } else user.reload().addOnSuccessListener {
-                            if (!user.isEmailVerified) { busy = false; status = "Verifica primero tu correo." }
-                            else {
-                                val functions = com.google.firebase.functions.FirebaseFunctions.getInstance("europe-west1")
-                                user.getIdToken(true).continueWithTask { token ->
-                                    token.result
-                                    functions.getHttpsCallable("registerTrial").call(mapOf("name" to storeName.trim()))
-                                }.addOnSuccessListener { needsSetup = false; verify() }
-                                 .addOnFailureListener { busy = false; status = "No se pudo activar la prueba." }
-                            }
-                        }.addOnFailureListener { busy = false; status = "No se pudo verificar el correo." }
+                        run("No se pudo activar la prueba.") {
+                            PakayFirebase.functions.getHttpsCallable("registerTrial")
+                                .call(mapOf("name" to storeName.trim())).await()
+                            refresh(true)
+                        }
                     }, enabled = !busy && storeName.trim().length >= 2) { Text("ACTIVAR PRUEBA") }
-                    TextButton({ auth.currentUser?.sendEmailVerification()?.addOnSuccessListener { status = "Correo solicitado" }?.addOnFailureListener { status = "No se pudo enviar el correo" } }, enabled = !busy) { Text("REENVIAR VERIFICACIÓN") }
-                } else Button({ verify() }, enabled = !busy) { Text("ABRIR ALMACÉN") }
-                OutlinedButton({ logout() }, enabled = !busy) { Text("CERRAR SESIÓN") }
+                } else {
+                    Text("Establecimientos", style = MaterialTheme.typography.titleLarge)
+                    stores.forEach { store ->
+                        Button({ selected = store }, Modifier.fillMaxWidth(), enabled = !busy && store.active) {
+                            Text(if (store.active) store.name else store.name + " · Suspendido")
+                        }
+                    }
+                    TextButton({ run("No se pudo actualizar la lista.") { refresh() } }, enabled = !busy) {
+                        Text("ACTUALIZAR ESTABLECIMIENTOS")
+                    }
+                }
+                OutlinedButton(::logout, enabled = !busy) { Text("CERRAR SESIÓN") }
             }
-            if (busy) CircularProgressIndicator()
-            Text(status)
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (status.isNotBlank()) Text(status)
         }
     }
 }

@@ -6,8 +6,24 @@
     "node": "22"
   },
   "dependencies": {
-    "firebase-admin": "^13.0.0",
-    "firebase-functions": "^6.3.0",
+    "firebase-admin": "14.7.0",
+    "firebase-functions": "7.4.1",
     "stripe": "^18.5.0"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.1",
+    "esbuild": "^0.25.12",
+    "firebase": "^11.2.0",
+    "firebase-tools": "^14.27.0"
+  },
+  "scripts": {
+    "build:web": "node build-web.js",
+    "test": "firebase --config ../firebase.json --project demo-pakay emulators:exec --only auth,firestore,functions \"node --test --test-concurrency=1 test/*.test.js\"",
+    "emulators": "npm run build:web && firebase --config ../firebase.json --project demo-pakay emulators:start --only auth,firestore,functions,hosting"
+  },
+  "overrides": {
+    "firebase-admin": {
+      "@firebase/database-types": "1.0.22"
+    }
   }
 }

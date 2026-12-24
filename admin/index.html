@@ -1,30 +1,75 @@
 <!doctype html>
-<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PAKAY | Administración</title>
-<style>body{font:16px system-ui;background:#F2F5F9;color:#172820;margin:0}main{max-width:1000px;margin:auto;padding:24px}header{background:#183153;color:white;padding:20px}section{background:white;border:1px solid #ddd;border-radius:12px;padding:20px;margin:16px 0}input,select,button{font:inherit;padding:10px;margin:5px;border:1px solid #bbb;border-radius:6px}button{background:#183153;color:white;cursor:pointer}label{display:block}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #ddd}#status{white-space:pre-wrap}[hidden]{display:none!important}</style>
-<header><strong>PAKAY</strong> · Administración comercial</header><main>
-<section id="login"><h2>Acceso administrador</h2><form id="signin"><input id="email" type="email" required placeholder="Correo"><input id="password" type="password" required placeholder="Contraseña"><button>Entrar</button></form></section>
-<p id="status" role="status"></p>
-<div id="panel" hidden><button id="logout">Cerrar sesión</button><section><h2>Establecimientos</h2><p id="stats"></p><div style="overflow:auto"><table><thead><tr><th>Nombre</th><th>Licencia</th><th>Caducidad</th><th>Estado</th><th></th></tr></thead><tbody id="rows"></tbody></table></div></section>
-<section><h2>Tarifas comerciales (sin IVA)</h2><form id="pricing"><label>Mensual (€) <input id="monthly" type="number" min="0.01" step="0.01" required value="14.90"></label><label>Anual (€) <input id="annual" type="number" min="0.01" step="0.01" required value="149"></label><label>Promoción mensual (€) <input id="promo" type="number" min="0.01" step="0.01" required value="9.90"></label><label>Duración (meses) <input id="promoMonths" type="number" min="1" max="12" required value="12"></label><label>Máximo de clientes <input id="promoLimit" type="number" min="0" required value="50"></label><label><input id="promoEnabled" type="checkbox" checked> Promoción habilitada</label><button>Guardar tarifas</button></form><p>La configuración no realiza cobros ni reserva plazas de promoción.</p></section><section><h2>Alta o edición de establecimiento</h2><form id="store"><label>Identificador <input id="sid" required pattern="[a-z0-9_-]{1,64}"></label><label>Nombre <input id="name" required></label><label>Licencia <select id="license"><option value="trial">Prueba</option><option value="paid">Comercial</option><option value="pilot">Piloto</option></select></label><label>Inicio <input id="starts" type="date" required></label><label>Caducidad (día incluido) <input id="expires" type="date" required></label><label><input id="active" type="checkbox" checked> Activo</label><button>Guardar establecimiento</button></form></section>
-<section><h2>Crear cuenta de cliente</h2><form id="newCustomer"><input id="newEmail" type="email" required placeholder="Correo del cliente"><select id="newTarget" required></select><button>Crear cuenta y enviar enlace de contraseña</button></form></section><section><h2>Asignar usuario existente</h2><p>El usuario debe existir previamente en Firebase Authentication.</p><form id="account"><input id="uid" required placeholder="UID de Authentication"><input id="customerEmail" type="email" required placeholder="Correo del cliente"><select id="target" required></select><button>Asignar usuario</button></form></section></div></main>
-<script type="module">
-import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.2.0/firebase-app.js';
-import {getAuth,signInWithEmailAndPassword,signOut,onAuthStateChanged,sendPasswordResetEmail} from 'https://www.gstatic.com/firebasejs/11.2.0/firebase-auth.js';
-import {getFirestore,doc,getDoc,getDocs,collection,setDoc,Timestamp} from 'https://www.gstatic.com/firebasejs/11.2.0/firebase-firestore.js';
-import {getFunctions,httpsCallable} from 'https://www.gstatic.com/firebasejs/11.2.0/firebase-functions.js';
-import {firebaseConfig} from './firebase-config.js';
-const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
-let stores=new Map(),allowed=false;
-const status=s=>$('status').textContent=s;
-const run=fn=>async e=>{e.preventDefault();try{await fn()}catch(err){status(err.message)}};
-$('signin').onsubmit=run(async()=>{try{await signInWithEmailAndPassword(auth,$('email').value,$('password').value)}finally{$('password').value=''}});
-$('logout').onclick=run(()=>signOut(auth));
-onAuthStateChanged(auth,async user=>{allowed=false;$('panel').hidden=true;$('login').hidden=!!user;try{if(!user)return;const admin=await getDoc(doc(db,'admins',user.uid));if(!admin.exists()){await signOut(auth);status('Acceso no autorizado');return}allowed=true;$('panel').hidden=false;await refresh();await loadPricing()}catch(e){await signOut(auth);status(e.message)}});
-const day=t=>t?.toDate().toISOString().slice(0,10)||'';
-async function refresh(){if(!allowed)return;const snap=await getDocs(collection(db,'establishments'));stores=new Map(snap.docs.map(d=>[d.id,d.data()]));$('rows').replaceChildren();$('target').replaceChildren();$('newTarget').replaceChildren();let active=0;for(const [id,d] of stores){const valid=d.active&&d.expiresAt?.toMillis()>Date.now();if(valid)active++;const tr=document.createElement('tr');for(const v of [d.name,d.license,day(d.expiresAt),valid?'Activa':'Inactiva']){const td=document.createElement('td');td.textContent=v||'—';tr.append(td)}const td=document.createElement('td'),btn=document.createElement('button');btn.textContent='Editar';btn.onclick=()=>{$('sid').value=id;$('sid').readOnly=true;$('name').value=d.name;$('license').value=d.license;$('starts').value=day(d.startsAt);$('expires').value=d.expiresAt?new Date(d.expiresAt.toMillis()-1).toISOString().slice(0,10):'';$('active').checked=d.active};td.append(btn);tr.append(td);$('rows').append(tr);const opt=document.createElement('option');opt.value=id;opt.textContent=d.name;$('target').append(opt);$('newTarget').append(opt.cloneNode(true))}$('stats').textContent=stores.size+' establecimientos · '+active+' licencias activas'}
-$('store').onsubmit=run(async()=>{if(!allowed)return;const id=$('sid').value,old=stores.get(id);if(old&&!$('sid').readOnly)throw Error('Identificador existente: utiliza Editar');const start=new Date($('starts').value+'T00:00:00Z'),end=new Date($('expires').value+'T00:00:00Z');end.setUTCDate(end.getUTCDate()+1);if(end<=start)throw Error('Fechas inválidas');await setDoc(doc(db,'establishments',id),{name:$('name').value.trim(),license:$('license').value,active:$('active').checked,startsAt:Timestamp.fromDate(start),expiresAt:Timestamp.fromDate(end),ownerUid:old?.ownerUid||''});$('store').reset();$('sid').readOnly=false;await refresh();status('Establecimiento guardado')});
-$('account').onsubmit=run(async()=>{if(!allowed)return;const uid=$('uid').value.trim();if(uid.includes('/'))throw Error('UID inválido');await setDoc(doc(db,'accounts',uid),{establishmentId:$('target').value,email:$('customerEmail').value.trim()});status('Asignación guardada');$('account').reset()});
-$('newCustomer').onsubmit=run(async()=>{if(!allowed)return;const button=$('newCustomer').querySelector('button');button.disabled=true;const email=$('newEmail').value.trim();try{await httpsCallable(getFunctions(app,'europe-west1'),'createCustomer')({email,establishmentId:$('newTarget').value});try{await sendPasswordResetEmail(auth,email);status('Cuenta creada. Solicitud de correo de contraseña enviada.')}catch(e){status('Cuenta creada, pero no se pudo solicitar el correo. Usar recuperación de contraseña.')} }finally{button.disabled=false}});
-async function loadPricing(){const d=await getDoc(doc(db,'commercial','pricing'));if(!d.exists())return;const p=d.data();$('monthly').value=p.monthlyCents/100;$('annual').value=p.annualCents/100;$('promo').value=p.promoCents/100;$('promoMonths').value=p.promoMonths;$('promoLimit').value=p.promoLimit;$('promoEnabled').checked=p.promoEnabled}
-$('pricing').onsubmit=run(async()=>{if(!allowed)return;const cents=id=>Math.round(Number($(id).value)*100);const p={monthlyCents:cents('monthly'),annualCents:cents('annual'),promoCents:cents('promo'),promoMonths:Number($('promoMonths').value),promoLimit:Number($('promoLimit').value),promoEnabled:$('promoEnabled').checked};if(p.promoCents>p.monthlyCents)throw Error('La promoción no puede superar la tarifa mensual');await setDoc(doc(db,'commercial','pricing'),p);status('Tarifas guardadas')});
-</script></html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PAKAY | Administración</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/assets/admin.js"></script>
+</head>
+<body>
+  <header class="topbar"><img src="/assets/pakay_logo.png" alt="PAKAY" width="124" height="48"><a href="/contratar.html">Portal de clientes</a><span class="test-label">Entorno de pruebas</span></header>
+  <main>
+    <div class="page-heading"><h1>Administración</h1></div>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <section id="login">
+      <h2>Acceso de administración</h2>
+      <form id="login-form" class="form-grid">
+        <label>Correo electrónico<input id="email" type="email" required autocomplete="email"></label>
+        <label>Contraseña<input id="password" type="password" required autocomplete="current-password"></label>
+        <button type="submit">Entrar</button>
+      </form>
+    </section>
+    <div id="panel" hidden>
+      <section>
+        <div class="section-heading"><h2>Establecimientos</h2><button id="refresh" class="text-button">Actualizar</button></div>
+        <p id="store-total" class="detail"></p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Nombre</th><th scope="col">Licencia</th><th scope="col">Vigencia</th><th scope="col">Estado</th><th scope="col"><span class="visually-hidden">Acción</span></th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+      </section>
+      <section>
+        <h2 id="editor-title">Alta de establecimiento</h2>
+        <form id="store-form" class="form-grid">
+          <label>Identificador<input id="store-id" required pattern="[a-zA-Z0-9_\-]{1,128}"></label>
+          <label>Nombre<input id="store-name" required minlength="2" maxlength="100"></label>
+          <div class="field"><label for="license-type">Licencia</label><select id="license-type"><option value="trial">Prueba</option><option value="paid">Comercial</option><option value="pilot">Piloto</option></select></div>
+          <label>Inicio<input id="starts" type="date" required></label>
+          <label>Último día de vigencia<input id="expires" type="date" required></label>
+          <label class="checkbox"><input id="active" type="checkbox" checked> Establecimiento activo</label>
+          <div class="actions">
+            <button type="submit">Guardar establecimiento</button>
+            <button id="reset-editor" type="button" class="secondary" hidden>Cancelar edición</button>
+          </div>
+        </form>
+      </section>
+      <section>
+        <h2>Alta y asignación de usuarios</h2>
+        <form id="customer-form" class="form-grid">
+          <label>Correo del cliente<input id="customer-email" type="email" required></label>
+          <div class="field"><label for="customer-store">Establecimiento</label><select id="customer-store" required></select></div>
+          <div class="field"><label for="customer-role">Función</label><select id="customer-role"><option value="owner">Titular</option><option value="staff">Personal</option></select></div>
+          <div class="field"><label for="customer-action">Operación</label><select id="customer-action"><option value="create">Crear cuenta y solicitar enlace</option><option value="add">Asignar cuenta existente</option><option value="remove">Retirar acceso a esta sede</option></select></div>
+          <button type="submit">Guardar acceso</button>
+        </form>
+      </section>
+      <section>
+        <h2>Tarifas sin IVA</h2>
+        <form id="pricing-form" class="form-grid">
+          <label>Mensual (€)<input id="monthly" type="number" min="0.01" step="0.01" required></label>
+          <label>Anual (€)<input id="annual" type="number" min="0.01" step="0.01" required></label>
+          <label>Lanzamiento mensual (€)<input id="promo" type="number" min="0.01" step="0.01" required></label>
+          <label>Duración (meses)<input id="promo-months" type="number" min="1" max="12" required></label>
+          <label>Plazas de lanzamiento<input id="promo-limit" type="number" min="0" max="10000" required></label>
+          <label class="checkbox"><input id="promo-enabled" type="checkbox"> Promoción habilitada</label>
+          <button type="submit">Guardar tarifas</button>
+        </form>
+      </section>
+      <button id="logout" class="text-button">Cerrar sesión</button>
+    </div>
+  </main>
+</body>
+</html>

@@ -1,6 +1,8 @@
 package com.happyregalo.paqueteria
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -8,16 +10,29 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 
+private fun Modifier.submitOnEnter(submit: () -> Unit) = onPreviewKeyEvent { event ->
+    if (event.key != Key.Enter && event.key != Key.NumPadEnter) return@onPreviewKeyEvent false
+    if (event.type == KeyEventType.KeyUp) submit()
+    true
+}
+
 @Composable
-fun CloudWarehouseScreen(establishment: String, back: () -> Unit, logout: () -> Unit) {
+fun CloudWarehouseScreen(establishment: String, establishmentName: String, back: () -> Unit, logout: () -> Unit) {
     val warehouse = remember(establishment) { CloudWarehouse(establishment) }
     var screen by remember { mutableStateOf("home") }
     var packages by remember { mutableStateOf<List<Map<*, *>>>(emptyList()) }
@@ -27,17 +42,28 @@ fun CloudWarehouseScreen(establishment: String, back: () -> Unit, logout: () -> 
     val scope = rememberCoroutineScope()
     var online by remember { mutableStateOf(false) }
     var licenseConfirmed by remember { mutableStateOf(false) }
+    var suspended by remember { mutableStateOf(false) }
     var expiry by remember { mutableStateOf<Long?>(null) }
+    var paidUntil by remember { mutableStateOf<Long?>(null) }
+    var pilot by remember { mutableStateOf(false) }
     var start by remember { mutableStateOf<Long?>(null) }
     var clock by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { clock = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
-    val licensed = licenseConfirmed && (start ?: Long.MIN_VALUE) <= clock && (expiry ?: Long.MAX_VALUE) > clock
+    val licenseEnd = maxOf(
+        if (start?.let { it <= clock } == true) expiry ?: 0L else 0L,
+        paidUntil ?: 0L,
+    )
+    val licensed = licenseConfirmed && licenseEnd > clock
     DisposableEffect(establishment) {
-        val listener = com.google.firebase.firestore.FirebaseFirestore.getInstance().collection("establishments").document(establishment).addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { doc, error ->
-            licenseConfirmed = error == null && doc != null && doc.exists() && !doc.metadata.isFromCache && doc.getBoolean("active") == true
+        val listener = PakayFirebase.db.collection("establishments").document(establishment).addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { doc, error ->
+            val confirmed = error == null && doc != null && doc.exists() && !doc.metadata.isFromCache
+            licenseConfirmed = confirmed && doc?.getBoolean("active") == true
+            suspended = confirmed && doc?.getBoolean("active") == false
             expiry = doc?.getTimestamp("expiresAt")?.toDate()?.time
             start = doc?.getTimestamp("startsAt")?.toDate()?.time
-            if (expiry == null && establishment != "happyregalo") licenseConfirmed = false
+            paidUntil = doc?.getTimestamp("testPaidUntil")?.toDate()?.time
+            pilot = doc?.getString("license") == "pilot" &&
+                doc.getString("ownerUid") == PakayFirebase.auth.currentUser?.uid
         }
         onDispose { listener.remove() }
     }
@@ -92,6 +118,7 @@ fun CloudWarehouseScreen(establishment: String, back: () -> Unit, logout: () -> 
         val registration = warehouse.observe { doc, error ->
             online = error == null && doc != null && !doc.metadata.isFromCache && !doc.metadata.hasPendingWrites()
             if (online && doc != null) cfg = warehouse.config(doc.data)
+            if (error?.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) packages = emptyList()
             if (online && doc != null) packages = (doc.get("packages") as? Map<*, *>)?.values?.mapNotNull { it as? Map<*, *> } ?: emptyList()
         }
         onDispose { registration.remove() }
@@ -104,19 +131,36 @@ fun CloudWarehouseScreen(establishment: String, back: () -> Unit, logout: () -> 
                 Scanner(scanMode == "ocr" || scanMode == "name", nameOcr = scanMode == "name") { raw -> if (scanMode == "entry") entryRead(raw) else if (scanMode == "name") { recipient = raw.take(120); go("recipient") } else { go("find"); query = raw; search(raw) } }
             } else Column(Modifier.fillMaxSize().systemBarsPadding().padding(20.dp)) {
                 if (!online) Text("SIN CONEXIÓN CONFIRMADA · Solo consulta", color = Color.Red)
-                if (!licensed) Text(if (licenseConfirmed) "LICENCIA NO VIGENTE · Puedes localizar y entregar paquetes." else "Verificando licencia…", color = Color.Red)
-                else expiry?.let { val days = ((it - clock + 86399999L) / 86400000L); if (days <= 7) Text("Tu licencia vence en $days días.", color = Magenta) }
+                when {
+                    suspended -> Text("Establecimiento suspendido.", color = Color.Red)
+                    !licenseConfirmed -> Text("Verificando licencia…")
+                    !licensed -> Text("LICENCIA NO VIGENTE · Puedes localizar y entregar paquetes.", color = Color.Red)
+                    screen == "home" -> {
+                        val until = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+                            .withLocale(Locale.forLanguageTag("es-ES"))
+                            .withZone(ZoneId.of("Europe/Madrid"))
+                            .format(Instant.ofEpochMilli(licenseEnd))
+                        Text("Licencia vigente hasta el $until", color = Magenta)
+                    }
+                }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 when (screen) {
                     "home" -> {
-                        Text("PAKAY 2.0", color = Green)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(establishmentName, Modifier.weight(1f), color = Green)
+                            TextButton(back, enabled = !busy) { Text("ESTABLECIMIENTOS") }
+                        }
                         Box(Modifier.weight(1f)) { Home(entryEnabled = licensed && online) { s -> go(s); if (s == "entry") { code = ""; recipient = ""; scan("entry") }; if (s == "find") { query = ""; matches = emptyList() } } }
 
                     }
                     "entry" -> {
                         Text("ENTRADA", fontSize = 28.sp)
                         Button({ scan("entry") }, Modifier.fillMaxWidth(), enabled = !busy) { Text("ESCANEAR") }
-                        OutlinedTextField(code, { code = it }, label = { Text("Código completo") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        val submitCode = { if (!busy && code.isNotBlank()) entryRead(code) }
+                        OutlinedTextField(code, { code = it }, label = { Text("Código completo") },
+                            singleLine = true, modifier = Modifier.fillMaxWidth().submitOnEnter(submitCode),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { submitCode() }))
                         Button({ entryRead(code) }, Modifier.fillMaxWidth(), enabled = !busy && code.isNotBlank()) { Text("CONTINUAR") }
                     }
                     "recipient" -> {
@@ -150,7 +194,12 @@ fun CloudWarehouseScreen(establishment: String, back: () -> Unit, logout: () -> 
                         Text("LOCALIZAR", fontSize = 28.sp)
                         Button({ scan("ocr") }, Modifier.fillMaxWidth()) { Text("🔍 LEER PANTALLA") }
                         OutlinedButton({ scan("barcode") }, Modifier.fillMaxWidth()) { Text("ESCANEAR CÓDIGO") }
-                        OutlinedTextField(query, { query = it; matches = emptyList() }, label = { Text("Nombre, apellido o código") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        val submitQuery = { if (query.isNotBlank()) search(query) }
+                        OutlinedTextField(query, { query = it; matches = emptyList() },
+                            label = { Text("Nombre, apellido o código") },
+                            modifier = Modifier.fillMaxWidth().submitOnEnter(submitQuery), singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { submitQuery() }))
                         Button({ search(query) }, Modifier.fillMaxWidth()) { Text("BUSCAR") }
                         LazyColumn(Modifier.weight(1f)) { items(packages.filter { id(it) in matches }) { p ->
                             OutlinedButton({ selectedId = id(p); go("result") }, Modifier.fillMaxWidth()) { Column(Modifier.fillMaxWidth()) { Text(loc(p), fontSize = 26.sp, color = Green); Text(name(p).ifBlank { "Sin destinatario" }); Text(shortPackageCode(id(p))) } }
@@ -178,7 +227,7 @@ fun CloudWarehouseScreen(establishment: String, back: () -> Unit, logout: () -> 
                                     }
                                     Column {
                                         Button({ selectedId = id(p); destination = free((p["size"] as Number).toInt()).orEmpty(); go("move") }, enabled = licensed && online && !busy) { Text("MOVER") }
-                                        OutlinedButton({ selectedId = id(p); confirm = "remove" }, enabled = online && !busy) { Text("DAR DE BAJA") }
+                                        OutlinedButton({ selectedId = id(p); confirm = "remove" }, enabled = licensed && online && !busy) { Text("DAR DE BAJA") }
                                     }
                                 }
                             }
@@ -207,7 +256,7 @@ fun CloudWarehouseScreen(establishment: String, back: () -> Unit, logout: () -> 
                             }
                             item {
                                 Button({ execute(warehouse.saveConfig(draft)) { message = it } }, Modifier.fillMaxWidth(), enabled = licensed && online && !busy) { Text("GUARDAR CONFIGURACIÓN") }
-                                if (establishment == "happyregalo" && context.getDatabasePath("paqueteria.db").exists() && !context.getSharedPreferences("migration", 0).getBoolean("done", false)) OutlinedButton({ confirm = "import" }, Modifier.fillMaxWidth(), enabled = licensed && online && !busy) { Text("IMPORTAR ALMACÉN ORIGINAL") }
+                                if (pilot && context.getDatabasePath("paqueteria.db").exists() && !context.getSharedPreferences("migration", 0).getBoolean(establishment, false)) OutlinedButton({ confirm = "import" }, Modifier.fillMaxWidth(), enabled = licensed && online && !busy) { Text("IMPORTAR ALMACÉN ORIGINAL") }
                             }
                         }
                         OutlinedButton({ confirm = "logout" }, Modifier.fillMaxWidth(), enabled = !busy) { Text("CERRAR SESIÓN") }
@@ -232,7 +281,7 @@ fun CloudWarehouseScreen(establishment: String, back: () -> Unit, logout: () -> 
                         val local = db.packages().activeNow()
                         val localCfg = db.config().all()
                         execute(warehouse.importLocal(local, localCfg)) { result ->
-                            context.getSharedPreferences("migration", 0).edit().putBoolean("done", true).apply()
+                            context.getSharedPreferences("migration", 0).edit().putBoolean(establishment, true).apply()
                             message = result
                         }
                     } catch (e: Exception) { busy = false; message = "Operación no confirmada: " + e.message }
@@ -247,8 +296,9 @@ fun CloudWarehouseScreen(establishment: String, back: () -> Unit, logout: () -> 
                 confirmButton = { TextButton({
                     confirm = ""
                     if (action == "move") execute(warehouse.move(selectedId,destination)) { slot -> go("store"); message = "PAQUETE MOVIDO A $slot" }
-                    else execute(warehouse.deliver(selectedId)) { slot -> go(if (action == "remove") "store" else "home"); message = "HUECO $slot LIBERADO" }
-                }, enabled = online && !busy && selected != null && (action != "move" || licensed)) { Text("CONFIRMAR") } },
+                    else if (action == "remove") execute(warehouse.remove(selectedId)) { slot -> go("store"); message = "HUECO $slot LIBERADO" }
+                    else execute(warehouse.deliver(selectedId)) { slot -> go("home"); message = "HUECO $slot LIBERADO" }
+                }, enabled = online && !busy && selected != null && (action == "deliver" || licensed)) { Text("CONFIRMAR") } },
                 dismissButton = { TextButton({ confirm = "" }, enabled = !busy) { Text("CANCELAR") } })
         }
     }

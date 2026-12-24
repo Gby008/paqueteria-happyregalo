@@ -10,7 +10,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="PAKAY 2.0"
+        android:label="PAKAY Comercial"
         android:icon="@drawable/pakay_logo"
         android:roundIcon="@drawable/pakay_logo"
         android:theme="@style/Theme.Paqueteria">

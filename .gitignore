@@ -1,0 +1,13 @@
+.gradle/
+.gradle-user-home/
+**/build/
+local.properties
+app/google-services.json
+*.keystore
+admin/assets/
+admin/firebase-config.js
+functions/.env*
+functions/.secret.local
+node_modules/
+.firebase/
+*-debug.log

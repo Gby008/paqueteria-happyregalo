@@ -1,0 +1,47 @@
+name: Comprobar PAKAY Comercial
+
+on:
+  push:
+    branches: [pakay-comercial-dev]
+
+permissions:
+  contents: read
+
+jobs:
+  firebase:
+    name: Almacén, licencias y facturación de prueba
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: functions
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:web
+
+  android:
+    name: Compilar APK Android de pruebas
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - run: sdkmanager 'platforms;android-35' 'build-tools;34.0.0'
+      - run: gradle :app:assembleDebug

@@ -1,7 +1,8 @@
-// Copy to firebase-config.js using Firebase Console > Project settings > Web app.
+// Configuration for an isolated Firebase test project.
+export const expectedTestProjectId = "your-staging-project";
 export const firebaseConfig = {
   apiKey: "REPLACE",
-  authDomain: "REPLACE",
-  projectId: "REPLACE",
-  appId: "REPLACE"
+  authDomain: "your-staging-project.firebaseapp.com",
+  projectId: expectedTestProjectId,
+  appId: "REPLACE",
 };

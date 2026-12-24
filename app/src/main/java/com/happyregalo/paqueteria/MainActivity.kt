@@ -22,6 +22,8 @@ import androidx.camera.view.transform.CoordinateTransform
 import android.graphics.RectF
 import com.google.mlkit.vision.barcode.common.Barcode
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -49,8 +51,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        
-        setContent { CloudConnectionTest() }
+
+        val available = PakayFirebase.configure(this)
+        setContent {
+            if (available) CloudConnectionTest()
+            else MaterialTheme(colorScheme = pakayColors()) {
+                Text("Configura el entorno independiente de pruebas de PAKAY.", Modifier.padding(24.dp))
+            }
+        }
     }
 }
 
@@ -82,7 +90,7 @@ fun App() {
 @Composable
 fun Home(entryEnabled: Boolean = true, go: (String) -> Unit) {
     Column(
-        Modifier.fillMaxSize().padding(20.dp).navigationBarsPadding(),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp).navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {

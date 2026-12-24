@@ -1,26 +1,72 @@
-<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PAKAY | Suscripciones</title><style>body{font:16px system-ui;background:#f2f5f9;color:#183153;margin:0}main{max-width:760px;margin:auto;padding:32px 20px}section{background:white;border-radius:16px;padding:24px;margin:16px 0}input,button{font:inherit;padding:12px;border-radius:8px;margin:6px 0;box-sizing:border-box}input{width:100%;border:1px solid #aab6c4}button{background:#087f8c;color:white;border:0;cursor:pointer}button:disabled{opacity:.5}h1{font-size:38px}small{color:#536479}.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}.plan{border:1px solid #d5dce5;border-radius:12px;padding:16px}#status{white-space:pre-wrap}</style><main><h1>PAKAY</h1><p>Gestiona tu almacén de paquetería.</p><p><strong>Entorno de pruebas. No se realizan cobros reales.</strong></p><section id="login"><h2>Accede a tu cuenta</h2><form id="form"><input id="email" type="email" placeholder="Correo electrónico" required><input id="password" type="password" placeholder="Contraseña" required><button>Entrar</button></form></section><section id="panel" hidden><h2>Elige tu suscripción</h2><div class="plans" id="plans"></div><p><small>Precios sin IVA. Consulta el importe final antes de confirmar.</small></p><button id="portal">Gestionar mi suscripción</button> <button id="logout">Cerrar sesión</button></section><p id="status" role="status"></p></main><script type="module">
-import {initializeApp} from "https://www.gstatic.com/firebasejs/11.2.0/firebase-app.js";
-import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/11.2.0/firebase-auth.js";
-import {getFirestore,doc,getDoc} from "https://www.gstatic.com/firebasejs/11.2.0/firebase-firestore.js";
-import {getFunctions,httpsCallable} from "https://www.gstatic.com/firebasejs/11.2.0/firebase-functions.js";
-const el=id=>document.getElementById(id),status=msg=>el("status").textContent=msg;
-try{
- const configModule=await import("./firebase-config.js");const config=configModule.firebaseConfig||configModule.default;
- if(!config||config.projectId==="pakay-e8893")throw Error("Se requiere un proyecto Firebase independiente de pruebas");
- const app=initializeApp(config),auth=getAuth(app),db=getFirestore(app),fn=getFunctions(app,"europe-west1");
- const call=(name,data)=>httpsCallable(fn,name)(data);
- const run=async work=>{const buttons=[...document.querySelectorAll("button")];buttons.forEach(b=>b.disabled=true);try{status("");await work()}catch(e){status(e.message||"Operación no disponible")}finally{buttons.forEach(b=>b.disabled=false)}};
- el("form").onsubmit=e=>{e.preventDefault();run(()=>signInWithEmailAndPassword(auth,el("email").value,el("password").value))};
- el("logout").onclick=()=>signOut(auth);
- el("portal").onclick=()=>run(async()=>{location.assign((await call("createTestBillingPortal",{})).data.url)});
- const money=c=>new Intl.NumberFormat("es-ES",{style:"currency",currency:"EUR"}).format(c/100);
- onAuthStateChanged(auth,async user=>{
- el("login").hidden=!!user;el("panel").hidden=!user;el("plans").replaceChildren();if(!user)return;
- try{const p=(await getDoc(doc(db,"commercial","pricing"))).data();if(!p)throw Error("Tarifas aún no configuradas");
- const plans=[["monthly","Mensual",money(p.monthlyCents)+"/mes"],["annual","Anual",money(p.annualCents)+"/año"]];
- if(p.promoEnabled)plans.push(["launch","Lanzamiento",money(p.promoCents)+"/mes durante "+p.promoMonths+" meses; después "+money(p.monthlyCents)+"/mes"]);
- for(const [id,title,price] of plans){const card=document.createElement("div");card.className="plan";const h=document.createElement("h3");h.textContent=title;const t=document.createElement("p");t.textContent=price;const b=document.createElement("button");b.textContent="Contratar";b.onclick=()=>run(async()=>{if(id==="launch")await call("reserveTestLaunchOffer",{});location.assign((await call("createTestCheckout",{plan:id})).data.url)});card.append(h,t,b);el("plans").append(card)}
- }catch(e){status(e.message)}
- });
-}catch(e){status("Configuración pendiente: "+e.message)}
-</script></html>
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PAKAY | Suscripciones</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/assets/portal.js"></script>
+</head>
+<body>
+  <header class="topbar"><img src="/assets/pakay_logo.png" alt="PAKAY" width="124" height="48"><span class="test-label">Entorno de pruebas</span></header>
+  <main>
+    <div class="page-heading">
+      <h1>Tu cuenta de PAKAY</h1>
+      <p>Gestiona la prueba, la licencia y la facturación de cada establecimiento.</p>
+    </div>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <section id="login">
+      <h2 id="login-title">Inicia sesión</h2>
+      <form id="login-form" class="form-grid">
+        <label>Correo electrónico<input id="email" type="email" required autocomplete="email"></label>
+        <label>Contraseña<input id="password" type="password" required minlength="6" autocomplete="current-password"></label>
+        <div class="actions">
+          <button id="submit-auth" type="submit">Entrar</button>
+          <button id="switch-mode" type="button" class="secondary">Crear cuenta</button>
+          <button id="reset-password" type="button" class="text-button">Recuperar contraseña</button>
+        </div>
+      </form>
+    </section>
+    <section id="verification" hidden>
+      <h2>Verifica tu correo</h2>
+      <p>Abre el enlace de verificación y vuelve a esta página.</p>
+      <div class="actions">
+        <button id="check-verification">Ya he verificado mi correo</button>
+        <button id="resend-verification" class="secondary">Reenviar enlace</button>
+      </div>
+    </section>
+    <section id="trial" hidden>
+      <h2>Activa tu prueba de 30 días</h2>
+      <p>Puedes empezar sin tarjeta.</p>
+      <form id="trial-form">
+        <label>Nombre del establecimiento<input id="store-name" required minlength="2" maxlength="100"></label>
+        <button type="submit">Empezar la prueba</button>
+      </form>
+    </section>
+    <section id="business" hidden>
+      <div class="section-heading">
+        <h2>Establecimiento</h2>
+        <button id="refresh" class="text-button">Actualizar</button>
+      </div>
+      <label for="store" class="visually-hidden">Establecimiento</label>
+      <select id="store"></select>
+      <p id="license" class="license"></p>
+      <p id="subscription" hidden></p>
+      <div class="actions">
+        <button id="manage-billing" class="secondary" hidden>Facturas y suscripción</button>
+        <button id="resume-checkout" hidden>Reanudar contratación</button>
+        <button id="cancel-checkout" class="secondary" hidden>Cancelar intento</button>
+      </div>
+    </section>
+    <section id="pricing">
+      <div class="section-heading">
+        <h2>Tarifas por establecimiento</h2>
+        <span class="detail">IVA no incluido</span>
+      </div>
+      <div class="plans" id="plans"></div>
+      <p class="detail">Stripe calcula los impuestos y muestra el total antes de confirmar. Los pagos de esta versión son de prueba.</p>
+    </section>
+    <button id="logout" class="text-button" hidden>Cerrar sesión</button>
+  </main>
+</body>
+</html>
