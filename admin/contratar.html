@@ -1,0 +1,26 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PAKAY | Suscripciones</title><style>body{font:16px system-ui;background:#f2f5f9;color:#183153;margin:0}main{max-width:760px;margin:auto;padding:32px 20px}section{background:white;border-radius:16px;padding:24px;margin:16px 0}input,button{font:inherit;padding:12px;border-radius:8px;margin:6px 0;box-sizing:border-box}input{width:100%;border:1px solid #aab6c4}button{background:#087f8c;color:white;border:0;cursor:pointer}button:disabled{opacity:.5}h1{font-size:38px}small{color:#536479}.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}.plan{border:1px solid #d5dce5;border-radius:12px;padding:16px}#status{white-space:pre-wrap}</style><main><h1>PAKAY</h1><p>Gestiona tu almacén de paquetería.</p><p><strong>Entorno de pruebas. No se realizan cobros reales.</strong></p><section id="login"><h2>Accede a tu cuenta</h2><form id="form"><input id="email" type="email" placeholder="Correo electrónico" required><input id="password" type="password" placeholder="Contraseña" required><button>Entrar</button></form></section><section id="panel" hidden><h2>Elige tu suscripción</h2><div class="plans" id="plans"></div><p><small>Precios sin IVA. Consulta el importe final antes de confirmar.</small></p><button id="portal">Gestionar mi suscripción</button> <button id="logout">Cerrar sesión</button></section><p id="status" role="status"></p></main><script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/11.2.0/firebase-app.js";
+import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/11.2.0/firebase-auth.js";
+import {getFirestore,doc,getDoc} from "https://www.gstatic.com/firebasejs/11.2.0/firebase-firestore.js";
+import {getFunctions,httpsCallable} from "https://www.gstatic.com/firebasejs/11.2.0/firebase-functions.js";
+const el=id=>document.getElementById(id),status=msg=>el("status").textContent=msg;
+try{
+ const configModule=await import("./firebase-config.js");const config=configModule.firebaseConfig||configModule.default;
+ if(!config||config.projectId==="pakay-e8893")throw Error("Se requiere un proyecto Firebase independiente de pruebas");
+ const app=initializeApp(config),auth=getAuth(app),db=getFirestore(app),fn=getFunctions(app,"europe-west1");
+ const call=(name,data)=>httpsCallable(fn,name)(data);
+ const run=async work=>{const buttons=[...document.querySelectorAll("button")];buttons.forEach(b=>b.disabled=true);try{status("");await work()}catch(e){status(e.message||"Operación no disponible")}finally{buttons.forEach(b=>b.disabled=false)}};
+ el("form").onsubmit=e=>{e.preventDefault();run(()=>signInWithEmailAndPassword(auth,el("email").value,el("password").value))};
+ el("logout").onclick=()=>signOut(auth);
+ el("portal").onclick=()=>run(async()=>{location.assign((await call("createTestBillingPortal",{})).data.url)});
+ const money=c=>new Intl.NumberFormat("es-ES",{style:"currency",currency:"EUR"}).format(c/100);
+ onAuthStateChanged(auth,async user=>{
+ el("login").hidden=!!user;el("panel").hidden=!user;el("plans").replaceChildren();if(!user)return;
+ try{const p=(await getDoc(doc(db,"commercial","pricing"))).data();if(!p)throw Error("Tarifas aún no configuradas");
+ const plans=[["monthly","Mensual",money(p.monthlyCents)+"/mes"],["annual","Anual",money(p.annualCents)+"/año"]];
+ if(p.promoEnabled)plans.push(["launch","Lanzamiento",money(p.promoCents)+"/mes durante "+p.promoMonths+" meses; después "+money(p.monthlyCents)+"/mes"]);
+ for(const [id,title,price] of plans){const card=document.createElement("div");card.className="plan";const h=document.createElement("h3");h.textContent=title;const t=document.createElement("p");t.textContent=price;const b=document.createElement("button");b.textContent="Contratar";b.onclick=()=>run(async()=>{if(id==="launch")await call("reserveTestLaunchOffer",{});location.assign((await call("createTestCheckout",{plan:id})).data.url)});card.append(h,t,b);el("plans").append(card)}
+ }catch(e){status(e.message)}
+ });
+}catch(e){status("Configuración pendiente: "+e.message)}
+</script></html>
