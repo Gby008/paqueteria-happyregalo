@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import time
 import xml.etree.ElementTree as ET
 
@@ -113,4 +114,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        try:
+            print(adb("logcat", "-d", "-s", "PakayComercial:W", "FirebaseFunctions:W", "AndroidRuntime:E"), file=sys.stderr)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            pass
+        raise

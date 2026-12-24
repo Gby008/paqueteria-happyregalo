@@ -23,7 +23,8 @@ object PakayFirebase {
             val options = FirebaseOptions.Builder()
                 .setProjectId("demo-pakay")
                 .setApplicationId("1:123456789:android:1a2b3c4d5e6f")
-                .setApiKey("fake-api-key")
+                // Functions validates the API key format before calling the local emulator.
+                .setApiKey("AIzaSy" + "0".repeat(33))
                 .build()
             FirebaseApp.initializeApp(context, options, "pakay-local")
         } else {

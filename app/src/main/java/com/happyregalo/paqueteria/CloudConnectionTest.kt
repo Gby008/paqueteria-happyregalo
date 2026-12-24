@@ -45,6 +45,7 @@ fun CloudConnectionTest() {
             try { work() }
             catch (error: CancellationException) { throw error }
             catch (error: Exception) {
+                if (BuildConfig.DEBUG) android.util.Log.w("PakayComercial", fallback, error)
                 status = (error as? com.google.firebase.functions.FirebaseFunctionsException)?.message ?: fallback
             } finally { busy = false }
         }
