@@ -71,3 +71,40 @@ exports.createTestCheckout=onCall({region:"europe-west1",secrets:[stripeTestKey]
  });
  return {url:session.url,test:true};
 });
+
+const {onRequest}=require("firebase-functions/v2/https");
+const stripeWebhookSecret=defineSecret("STRIPE_TEST_WEBHOOK_SECRET");
+exports.stripeTestWebhook=onRequest({region:"europe-west1",secrets:[stripeTestKey,stripeWebhookSecret]},async(req,res)=>{
+ if(req.method!=="POST")return res.status(405).send("Method not allowed");
+ const key=stripeTestKey.value();
+ if(!key.startsWith("sk_test_"))return res.status(503).send("Test mode required");
+ const stripe=require("stripe")(key);
+ let event;
+ try{event=stripe.webhooks.constructEvent(req.rawBody,req.headers["stripe-signature"],stripeWebhookSecret.value());}
+ catch(e){return res.status(400).send("Invalid signature");}
+ if(event.livemode)return res.status(400).send("Test mode required");
+ if(event.type!=="invoice.paid")return res.status(200).send("Ignored");
+ try{
+  const invoice=event.data.object;
+  const subscriptionId=invoice.parent?.subscription_details?.subscription||invoice.subscription;
+  if(typeof subscriptionId!=="string"||invoice.status!=="paid"||invoice.amount_paid<=0)return res.status(200).send("Ignored");
+  const sub=await stripe.subscriptions.retrieve(subscriptionId);
+  const id=sub.metadata?.warehouseId,plan=sub.metadata?.plan;
+  if(sub.livemode||sub.metadata?.environment!=="test"||!["monthly","annual"].includes(plan)||typeof id!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(id))return res.status(200).send("Ignored");
+  const line=invoice.lines.data.find(l=>l.parent?.subscription_item_details?.subscription===subscriptionId||l.subscription===subscriptionId);
+  const end=line?.period?.end;
+  if(!Number.isSafeInteger(end)||end<=0)throw Error("Missing paid period");
+  const db=getFirestore(),store=db.doc("establishments/"+id),receipt=db.doc("stripeTestEvents/"+event.id),billing=db.doc("stripeTestBilling/"+id);
+  const {Timestamp}=require("firebase-admin/firestore");
+  await db.runTransaction(async tx=>{
+   const [s,e,b]=await Promise.all([tx.get(store),tx.get(receipt),tx.get(billing)]);
+   if(e.exists)return;
+   if(!s.exists)throw Error("Unknown warehouse");
+   if(b.exists&&b.data().subscriptionId!==subscriptionId)throw Error("Duplicate subscription requires review");
+   const previous=b.data()?.paidUntil?.toMillis()||0;
+   tx.set(billing,{subscriptionId,plan,paidUntil:Timestamp.fromMillis(Math.max(previous,end*1000)),updatedAt:FieldValue.serverTimestamp()},{merge:true});
+   tx.create(receipt,{warehouseId:id,invoiceId:invoice.id,receivedAt:FieldValue.serverTimestamp()});
+  });
+  return res.status(200).send("Test payment recorded");
+ }catch(e){console.error("Stripe test event failed",event.id,e.message);return res.status(500).send("Retry");}
+});
