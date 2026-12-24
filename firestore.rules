@@ -4,12 +4,22 @@ service cloud.firestore {
     function admin() {
       return request.auth != null && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
-    function authorized(id) {
+    function member(id) {
       let e = get(/databases/$(database)/documents/establishments/$(id));
       return request.auth != null && e.data.active == true &&
         ((id == 'happyregalo' && e.data.ownerUid == request.auth.uid && !('expiresAt' in e.data)) ||
-        (e.data.expiresAt > request.time &&
-         get(/databases/$(database)/documents/accounts/$(request.auth.uid)).data.establishmentId == id));
+        (get(/databases/$(database)/documents/accounts/$(request.auth.uid)).data.establishmentId == id));
+    }
+    function authorized(id) {
+      let e = get(/databases/$(database)/documents/establishments/$(id));
+      return member(id) && ((id == 'happyregalo' && !('expiresAt' in e.data)) ||
+        (e.data.startsAt <= request.time && e.data.expiresAt > request.time));
+    }
+    function drainOnly() {
+      return request.resource.data.packages.diff(resource.data.packages).addedKeys().size() == 0
+        && request.resource.data.packages.diff(resource.data.packages).changedKeys().size() == 0
+        && request.resource.data.packages.diff(resource.data.packages).removedKeys().size() == 1
+        && request.resource.data.get('slots', []) == resource.data.get('slots', []);
     }
     function slot(s) {
       return s is map && s.keys().hasOnly(['prefix','count']) && s.prefix is string && s.prefix.matches('^[A-Z]{1,3}$') && s.count is int && s.count >= 1 && s.count <= 300;
@@ -29,19 +39,19 @@ service cloud.firestore {
       allow delete: if admin();
     }
     match /establishments/{id} {
-      allow get: if admin() || authorized(id);
+      allow get: if admin() || member(id);
       allow list: if admin();
       allow create, update: if admin() && request.resource.data.keys().hasOnly(['name','ownerUid','active','license','expiresAt','startsAt']) && request.resource.data.name is string && request.resource.data.active is bool && request.resource.data.expiresAt is timestamp && request.resource.data.startsAt is timestamp && request.resource.data.expiresAt > request.resource.data.startsAt;
       match /config/pilotInventory {
-        allow read: if authorized(id);
-        allow create, update: if authorized(id)
+        allow read: if member(id);
+        allow create, update: if (authorized(id) || (member(id) && resource != null && drainOnly()))
           && request.resource.data.keys().hasOnly(['packages','slots','updatedAt'])
           && request.resource.data.packages is map && request.resource.data.packages.size() <= 300
           && (!('slots' in request.resource.data) || validSlots(request.resource.data.slots))
           && request.resource.data.updatedAt == request.time;
         match /deliveries/{deliveryId} {
           allow read: if authorized(id);
-          allow create: if authorized(id)
+          allow create: if member(id)
             && request.resource.data.keys().hasOnly(['shipmentId','size','location','shortCode','enteredAt','deliveredAt'])
             && request.resource.data.deliveredAt == request.time;
         }
