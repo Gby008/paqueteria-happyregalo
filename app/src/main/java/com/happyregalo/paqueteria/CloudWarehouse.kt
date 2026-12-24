@@ -34,7 +34,7 @@ class CloudWarehouse(private val establishment: String) {
         PakayFirebase.functions.getHttpsCallable("changeInventory")
             .call(data + mapOf("establishmentId" to establishment, "action" to action))
             .onSuccessTask { response ->
-                val result = (response.data as? Map<*, *>)?.get("result") as? String
+                val result = (response.getData() as? Map<*, *>)?.get("result") as? String
                 if (result != null) Tasks.forResult(result)
                 else Tasks.forException(IllegalStateException("Respuesta de almacén no disponible"))
             }
