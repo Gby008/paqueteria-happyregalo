@@ -37,13 +37,18 @@ La instalación de pruebas usa `com.happyregalo.paqueteria.comercial.debug`. Abr
 
 ## Stripe en su entorno de prueba
 
-En el sandbox de Stripe, configura Checkout y el portal de clientes. Para comprobar el IVA automático, configura allí el domicilio fiscal y el registro fiscal de prueba antes de abrir Checkout. Las claves de un sandbox temporal sin vincular pueden carecer de acceso a esa configuración. [Pruebas de Stripe Tax](https://docs.stripe.com/tax/testing) · [Sandboxes temporales](https://docs.stripe.com/cli/sandbox)
+### Vincular el sandbox
 
-Guarda una clave secreta de prueba (`sk_test_`, `rk_test_` o `rkcs_test_`) como `STRIPE_TEST_SECRET_KEY` y la clave de firma del webhook como `STRIPE_TEST_WEBHOOK_SECRET` en la configuración privada del emulador. El webhook `stripeTestWebhook` usa el cuerpo original y procesa estos eventos:
+1. En el panel de Stripe, selecciona un sandbox de PAKAY o crea uno vacío. En ese mismo sandbox, configura el domicilio fiscal y un registro fiscal de prueba para el IVA. Activa la configuración predeterminada del portal de clientes y el historial de facturas. [Sandboxes de Stripe](https://docs.stripe.com/sandboxes) · [Pruebas de Stripe Tax](https://docs.stripe.com/tax/testing) · [Portal de clientes](https://docs.stripe.com/customer-management)
+2. Desde la copia local de la rama `pakay-comercial-dev`, instala las dependencias con `npm --prefix functions ci` e instala Stripe CLI. Crea `functions/.secret.local` a partir de `functions/.secret.local.example` si el archivo todavía no existe. Guarda ahí la clave secreta del sandbox en `STRIPE_TEST_SECRET_KEY`. Para una clave restringida, comprueba los permisos de la integración. [Instalación de Stripe CLI](https://docs.stripe.com/cli/install) · [Claves de Stripe](https://docs.stripe.com/keys)
+3. En una terminal local, ejecuta `npm --prefix functions run stripe:listen`. Usa la clave del archivo local para reenviar los eventos del sandbox al emulador de PAKAY. Guarda la clave de firma `whsec_` que muestre Stripe CLI en `STRIPE_TEST_WEBHOOK_SECRET` del mismo archivo y deja abierto el proceso. [Webhook local de Stripe](https://docs.stripe.com/webhooks#test-webhook)
+4. En otra terminal, ejecuta `npm --prefix functions run stripe:check`. Comprueba por lectura el estado de Stripe Tax, que haya un registro activo, el historial de facturas del portal predeterminado y el formato de la clave de firma. Mantén las claves en el archivo local privado del emulador. [Secretos locales de Firebase](https://firebase.google.com/docs/emulator-suite/connect_functions)
 
-- `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded` y `checkout.session.async_payment_failed`
-- `invoice.paid` e `invoice.payment_failed`
-- `customer.subscription.created`, `customer.subscription.updated` y `customer.subscription.deleted`
+### Comprobar un pago y el IVA
+
+Ejecuta `npm --prefix functions run emulators`, abre el [portal de pruebas](http://127.0.0.1:5000/contratar.html) y registra un establecimiento con un correo ficticio. Verifica ese correo con el enlace que muestra el emulador de Authentication. Abre el plan mensual y completa Checkout con una tarjeta de prueba y un domicilio del escenario fiscal configurado. [Tarjetas de prueba de Stripe](https://docs.stripe.com/testing)
+
+Comprueba el desglose de impuestos en Checkout y en la factura. Stripe CLI debe mostrar `invoice.paid` con respuesta HTTP 200. Al volver al portal, comprueba que la suscripción está activa, aparece la fecha pagada de la licencia y puedes abrir la factura desde el portal de facturación.
 
 Checkout recoge el domicilio fiscal y el número de identificación fiscal cuando corresponde. El descuento de lanzamiento dura 12 meses y se aplica una vez por titular, hasta completar las 50 plazas. El portal permite consultar facturas, actualizar el método de pago y gestionar la cancelación según la configuración de Stripe. Revisa esos permisos en el portal de la cuenta de prueba. [Documentación de Stripe Tax](https://docs.stripe.com/tax/checkout) · [Documentación de webhooks](https://docs.stripe.com/webhooks)
 

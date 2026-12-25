@@ -18,6 +18,8 @@
   },
   "scripts": {
     "build:web": "node build-web.js",
+    "stripe:check": "node stripe-setup.js check",
+    "stripe:listen": "node stripe-setup.js listen",
     "test": "firebase --config ../firebase.json --project demo-pakay emulators:exec --only auth,firestore,functions \"node --test --test-concurrency=1 test/*.test.js\"",
     "emulators": "npm run build:web && firebase --config ../firebase.json --project demo-pakay emulators:start --only auth,firestore,functions,hosting"
   },
