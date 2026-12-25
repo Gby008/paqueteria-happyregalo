@@ -37,7 +37,9 @@ La instalación de pruebas usa `com.happyregalo.paqueteria.comercial.debug`. Abr
 
 ## Stripe en su entorno de prueba
 
-Para probar con Stripe, usa una cuenta en modo de prueba con Checkout, Stripe Tax y el portal de clientes configurados. Define `STRIPE_TEST_SECRET_KEY` y `STRIPE_TEST_WEBHOOK_SECRET` en la configuración privada del emulador. El webhook `stripeTestWebhook` usa el cuerpo original y procesa estos eventos:
+En el sandbox de Stripe, configura Checkout y el portal de clientes. Para comprobar el IVA automático, configura allí el domicilio fiscal y el registro fiscal de prueba antes de abrir Checkout. Las claves de un sandbox temporal sin vincular pueden carecer de acceso a esa configuración. [Pruebas de Stripe Tax](https://docs.stripe.com/tax/testing) · [Sandboxes temporales](https://docs.stripe.com/cli/sandbox)
+
+Guarda una clave secreta de prueba (`sk_test_`, `rk_test_` o `rkcs_test_`) como `STRIPE_TEST_SECRET_KEY` y la clave de firma del webhook como `STRIPE_TEST_WEBHOOK_SECRET` en la configuración privada del emulador. El webhook `stripeTestWebhook` usa el cuerpo original y procesa estos eventos:
 
 - `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded` y `checkout.session.async_payment_failed`
 - `invoice.paid` e `invoice.payment_failed`

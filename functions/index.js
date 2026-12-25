@@ -23,7 +23,7 @@ function guardProject() {
 
 function stripeClient() {
   const key = stripeTestKey.value();
-  if (typeof key !== "string" || !key.startsWith("sk_test_")) {
+  if (typeof key !== "string" || !/^(?:sk|rk|rkcs)_test_/.test(key)) {
     throw new HttpsError("failed-precondition", "Stripe de prueba aún no está configurado.");
   }
   return new Stripe(key, { maxNetworkRetries: 2, timeout: 10_000 });
