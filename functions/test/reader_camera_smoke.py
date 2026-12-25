@@ -1,0 +1,43 @@
+"""Exercise the shared scanner with a synthetic camera and a simulated keyboard."""
+
+import argparse
+from pathlib import Path
+import subprocess
+import sys
+
+from android_emulator_smoke import ADB, PACKAGE, SERIAL, adb, input_field, label, tap, wait_ready
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("apk")
+    args = parser.parse_args()
+    wait_ready()
+    adb("install", "-g", str(Path(args.apk).resolve()), timeout=180)
+    adb("shell", "am", "start", "-n", PACKAGE + "/com.happyregalo.paqueteria.ReaderCheckActivity")
+
+    tap("Código con cámara")
+    label("Código con cámara correcto")
+    tap("Número con OCR")
+    label("Número con OCR correcto")
+
+    tap("Lector externo")
+    input_field(0, "73156248")
+    adb("shell", "input", "keyevent", "66")
+    label("Lector externo correcto")
+    print("Cámara virtual Code 128, OCR numérico y entrada por teclado verificados.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        try:
+            screenshot = subprocess.check_output(
+                [str(ADB), "-s", SERIAL, "exec-out", "screencap", "-p"], timeout=20,
+            )
+            Path("reader-check-failure.png").write_bytes(screenshot)
+            print(adb("logcat", "-d", "-s", "CameraX:W", "AndroidRuntime:E"), file=sys.stderr)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            pass
+        raise

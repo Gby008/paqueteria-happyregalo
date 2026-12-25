@@ -25,7 +25,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 
-private fun Modifier.submitOnEnter(submit: () -> Unit) = onPreviewKeyEvent { event ->
+internal fun Modifier.submitOnEnter(submit: () -> Unit) = onPreviewKeyEvent { event ->
     if (event.key != Key.Enter && event.key != Key.NumPadEnter) return@onPreviewKeyEvent false
     if (event.type == KeyEventType.KeyUp) submit()
     true

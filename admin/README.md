@@ -33,7 +33,7 @@ adb reverse tcp:5001 tcp:5001
 
 El flujo de GitHub Actions instala el APK en un Android emulado y comprueba el inicio de sesión, el alta de prueba, la entrada por teclado y la ubicación del paquete.
 
-La instalación de pruebas usa `com.happyregalo.paqueteria.comercial.debug`. La cámara, el OCR y los lectores físicos se comprueban con paquetes ficticios. El plazo de licencia se valida en el servidor. Tras caducar se pueden consultar y entregar los paquetes existentes.
+La instalación de pruebas usa `com.happyregalo.paqueteria.comercial.debug`. Abre **PAKAY · Probar lector** para usar la cámara, el OCR y el lector externo con la etiqueta ficticia. Esta pantalla funciona sin iniciar sesión. Tras las comprobaciones, pulsa **Copiar resultados**. La prueba automática usa una cámara virtual y una entrada de teclado simulada. El plazo de licencia se valida en el servidor. Tras caducar se pueden consultar y entregar los paquetes existentes.
 
 ## Stripe en su entorno de prueba
 

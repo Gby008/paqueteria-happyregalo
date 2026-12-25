@@ -1,3 +1,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
-    <application android:usesCleartextTraffic="true" android:label="PAKAY Comercial · Pruebas" tools:replace="android:label" />
+    <application android:usesCleartextTraffic="true" android:label="PAKAY Comercial · Pruebas" tools:replace="android:label">
+        <activity
+            android:name=".ReaderCheckActivity"
+            android:exported="true"
+            android:label="PAKAY · Probar lector"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
 </manifest>
