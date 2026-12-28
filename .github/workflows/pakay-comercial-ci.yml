@@ -43,7 +43,7 @@ jobs:
           "python3 functions/test/web_smoke.py"
 
   android:
-    name: Compilar APK Android de pruebas
+    name: Compilar Android y verificar el AAB comercial
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -54,12 +54,39 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.10.2'
+          gradle-version: '8.11.1'
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-35 build-tools;34.0.0'
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
       - run: gradle :app:assembleDebug
-      - run: '"$ANDROID_HOME/build-tools/34.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk'
+      - run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk'
+      - name: Verificar la firma del AAB con credenciales de prueba
+        env:
+          PAKAY_COMERCIAL_STORE_PASSWORD: pakay-ci-only
+          PAKAY_COMERCIAL_KEY_ALIAS: pakay-ci
+          PAKAY_COMERCIAL_KEY_PASSWORD: pakay-ci-only
+        run: |
+          set -euo pipefail
+          export PAKAY_COMERCIAL_KEYSTORE_PATH="$RUNNER_TEMP/pakay-ci.p12"
+          trap 'rm -f -- "$PAKAY_COMERCIAL_KEYSTORE_PATH" app/google-services.json' EXIT
+          keytool -genkeypair -noprompt -keyalg RSA -keysize 2048 -validity 2 -dname 'CN=PAKAY CI' \
+            -keystore "$PAKAY_COMERCIAL_KEYSTORE_PATH" -storetype PKCS12 \
+            -storepass:env PAKAY_COMERCIAL_STORE_PASSWORD -alias "$PAKAY_COMERCIAL_KEY_ALIAS"
+          cat > app/google-services.json <<'FIREBASE_FIXTURE'
+          {
+            "project_info": { "project_number": "123456789", "project_id": "pakay-ci-bundle" },
+            "client": [{
+              "client_info": {
+                "mobilesdk_app_id": "1:123456789:android:1a2b3c4d5e6f",
+                "android_client_info": { "package_name": "com.happyregalo.paqueteria.comercial" }
+              },
+              "api_key": [{ "current_key": "AIzaSy000000000000000000000000000000000" }]
+            }],
+            "configuration_version": "1"
+          }
+          FIREBASE_FIXTURE
+          gradle :app:bundleRelease -PpakayTestProjectId=pakay-ci-bundle
+          LC_ALL=C jarsigner -verify app/build/outputs/bundle/release/app-release.aab | grep -Fx 'jar verified.'
       - uses: actions/upload-artifact@v4
         with:
           name: PAKAY-Comercial-Pruebas
@@ -97,7 +124,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 36
           target: default
           arch: x86_64
           profile: pixel_2
@@ -131,7 +158,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 36
           target: default
           arch: x86_64
           profile: pixel_2

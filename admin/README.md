@@ -23,7 +23,7 @@ functions/node_modules/.bin/firebase --project demo-pakay emulators:exec --only 
 
 ## Android
 
-Compila `app:assembleDebug` con Android SDK 35. El emulador Android accede a Firebase a través de `10.0.2.2`. Para probar en un teléfono conectado por USB, usa `-PpakayEmulatorHost=127.0.0.1` al compilar y habilita los tres puertos locales:
+Compila `app:assembleDebug` con Android SDK 36, Java 17 y Gradle 8.11.1. El emulador Android accede a Firebase a través de `10.0.2.2`. Para probar en un teléfono conectado por USB, usa `-PpakayEmulatorHost=127.0.0.1` al compilar y habilita los tres puertos locales:
 
 ```sh
 adb reverse tcp:9099 tcp:9099
@@ -36,6 +36,12 @@ El flujo de GitHub Actions instala el APK en un Android emulado y comprueba el a
 En **Almacén**, abre **Historial de entregas** para consultar los códigos, las ubicaciones y las fechas de los paquetes entregados en la sede seleccionada. Usa **Cargar más** para ver registros anteriores.
 
 La instalación de pruebas usa `com.happyregalo.paqueteria.comercial.debug`. Abre **PAKAY · Probar lector** para usar la cámara, el OCR y el lector externo con la etiqueta ficticia. Esta pantalla funciona sin iniciar sesión. Tras las comprobaciones, pulsa **Copiar resultados**. La prueba automática usa una cámara virtual y una entrada de teclado simulada. El plazo de licencia se valida en el servidor. Tras caducar se pueden consultar y entregar los paquetes existentes.
+
+### Paquete comercial para Google Play
+
+Registra el paquete `com.happyregalo.paqueteria.comercial` en el proyecto independiente de Firebase. Guarda su `google-services.json` en `app/` e indica el mismo ID de proyecto mediante `-PpakayTestProjectId`. Configura de forma privada `PAKAY_COMERCIAL_KEYSTORE_PATH`, `PAKAY_COMERCIAL_STORE_PASSWORD`, `PAKAY_COMERCIAL_KEY_ALIAS` y `PAKAY_COMERCIAL_KEY_PASSWORD` con la clave de subida de PAKAY Comercial.
+
+Ejecuta `gradle :app:bundleRelease -PpakayTestProjectId=ID_DEL_PROYECTO` para generar `app/build/outputs/bundle/release/app-release.aab`. GitHub Actions comprueba la compilación y la firma con una clave temporal. La versión distribuible requiere la configuración y la clave de subida del proyecto comercial.
 
 ## Stripe en su entorno de prueba
 

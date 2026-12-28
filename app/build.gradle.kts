@@ -1,3 +1,5 @@
+import groovy.json.JsonSlurper
+
 plugins {
     id("com.google.gms.google-services") apply false
     id("com.android.application")
@@ -6,7 +8,8 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
-if (file("google-services.json").isFile) apply(plugin = "com.google.gms.google-services")
+val firebaseConfig = file("google-services.json")
+if (firebaseConfig.isFile) apply(plugin = "com.google.gms.google-services")
 
 val emulatorHost = providers.gradleProperty("pakayEmulatorHost").orElse("10.0.2.2").get()
 require(emulatorHost in setOf("10.0.2.2", "127.0.0.1", "localhost")) {
@@ -15,9 +18,29 @@ require(emulatorHost in setOf("10.0.2.2", "127.0.0.1", "localhost")) {
 val testProjectId = providers.gradleProperty("pakayTestProjectId").orElse("").get()
 require(testProjectId.isEmpty() || (testProjectId.matches(Regex("[a-z][a-z0-9-]{4,29}")) && testProjectId != "pakay-e8893"))
 
+val releaseKeystore = providers.environmentVariable("PAKAY_COMERCIAL_KEYSTORE_PATH").orNull
+val releaseStorePassword = providers.environmentVariable("PAKAY_COMERCIAL_STORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("PAKAY_COMERCIAL_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("PAKAY_COMERCIAL_KEY_PASSWORD").orNull
+val signingValues = listOf(releaseKeystore, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
+val signRelease = signingValues.any { !it.isNullOrBlank() }
+if (signRelease) {
+    require(signingValues.none { it.isNullOrBlank() } && file(requireNotNull(releaseKeystore)).isFile) {
+        "Set all four PAKAY_COMERCIAL signing variables and provide the commercial keystore."
+    }
+    require(testProjectId.isNotBlank() && firebaseConfig.isFile) {
+        "Provide the Firebase configuration and project ID for the independent commercial app."
+    }
+    val config = JsonSlurper().parse(firebaseConfig) as? Map<*, *>
+    val projectInfo = config?.get("project_info") as? Map<*, *>
+    require(projectInfo?.get("project_id") == testProjectId) {
+        "The Firebase configuration must match the independent commercial project."
+    }
+}
+
 android {
     namespace = "com.happyregalo.paqueteria"
-    compileSdk = 35
+    compileSdk = 36
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -31,7 +54,7 @@ android {
     defaultConfig {
         applicationId = "com.happyregalo.paqueteria.comercial"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 4
         versionName = "2.0-comercial"
         buildConfigField("String", "PAKAY_EMULATOR_HOST", "\"$emulatorHost\"")
@@ -47,9 +70,21 @@ android {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
 
+    signingConfigs {
+        if (signRelease) create("commercial") {
+            storeFile = file(requireNotNull(releaseKeystore))
+            storePassword = releaseStorePassword
+            keyAlias = releaseKeyAlias
+            keyPassword = releaseKeyPassword
+        }
+    }
+
     buildTypes {
         getByName("debug") {
             applicationIdSuffix = ".debug"
+        }
+        getByName("release") {
+            signingConfig = signingConfigs.findByName("commercial")
         }
     }
 }
