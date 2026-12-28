@@ -7,24 +7,26 @@ const Stripe = require("stripe");
 const { accessHandlers, pricingValue } = require("./access");
 const { billingHandlers } = require("./billing");
 const { warehouseHandler } = require("./inventory");
-const { deploymentMode, stripeKeyMatchesMode } = require("./deployment");
+const { deploymentMode, stripeKeyMatchesMode, billingFunctionNames } = require("./deployment");
 
 const app = initializeApp();
 const region = "europe-west1";
-const mode = process.env.PAKAY_BILLING_MODE === "live" ? "live" : "test";
-const billingTag = mode === "live" ? "Live" : "Test";
-const stripeKey = defineSecret(`STRIPE_${billingTag.toUpperCase()}_SECRET_KEY`);
-const stripeWebhookSecret = defineSecret(`STRIPE_${billingTag.toUpperCase()}_WEBHOOK_SECRET`);
+const db = getFirestore();
+const auth = getAuth();
+const access = { test: accessHandlers({ db, auth }), live: accessHandlers({ db, auth, mode: "live" }) };
+const warehouse = { test: warehouseHandler({ db }), live: warehouseHandler({ db, mode: "live" }) };
 
-function guardProject() {
+function guardProject(expectedMode) {
   const project = process.env.GCLOUD_PROJECT || app.options.projectId;
-  if (deploymentMode(project, process.env) !== mode) {
+  const mode = deploymentMode(project, process.env);
+  if (!mode || (expectedMode && mode !== expectedMode)) {
     throw new HttpsError("failed-precondition", "Configura un proyecto independiente para este entorno de PAKAY Comercial.");
   }
+  return mode;
 }
 
-function stripeClient() {
-  const key = stripeKey.value();
+function stripeClient(secret, mode) {
+  const key = secret.value();
   if (!stripeKeyMatchesMode(key, mode)) {
     throw new HttpsError("failed-precondition", "La clave de Stripe debe corresponder al entorno de PAKAY.");
   }
@@ -45,14 +47,10 @@ function checkoutOrigin() {
   return value.origin;
 }
 
-const access = accessHandlers({ db: getFirestore(), auth: getAuth(), mode });
-const warehouse = warehouseHandler({ db: getFirestore(), mode });
-const billing = billingHandlers({ db: getFirestore(), stripeClient, checkoutOrigin, mode });
-
-function callable(handler, secrets = []) {
+function callable(handler, secrets = [], expectedMode) {
   return onCall({ region, secrets, timeoutSeconds: 120 }, async request => {
-    guardProject();
-    try { return await handler(request); }
+    const mode = guardProject(expectedMode);
+    try { return await handler(request, mode); }
     catch (error) {
       if (error instanceof HttpsError) throw error;
       if (error.type?.startsWith("Stripe")) {
@@ -64,38 +62,46 @@ function callable(handler, secrets = []) {
   });
 }
 
-for (const [name, handler] of Object.entries(access)) exports[name] = callable(handler);
-exports.getPricing = callable(async () => pricingValue((await getFirestore().doc("commercial/pricing").get()).data()));
-exports.changeInventory = callable(warehouse);
-exports[`get${billingTag}Billing`] = callable(billing.getTestBilling);
-exports[`create${billingTag}Checkout`] = callable(billing.createTestCheckout, [stripeKey]);
-exports[`reconcile${billingTag}Checkout`] = callable(billing.reconcileTestCheckout, [stripeKey]);
-exports[`cancel${billingTag}Checkout`] = callable(billing.cancelTestCheckout, [stripeKey]);
-exports[`create${billingTag}BillingPortal`] = callable(billing.createTestBillingPortal, [stripeKey]);
+for (const name of Object.keys(access.test)) exports[name] = callable((request, mode) => access[mode][name](request));
+exports.getPricing = callable(async () => pricingValue((await db.doc("commercial/pricing").get()).data()));
+exports.changeInventory = callable((request, mode) => warehouse[mode](request));
 
-exports[`stripe${billingTag}Webhook`] = onRequest({
-  region, secrets: [stripeKey, stripeWebhookSecret], timeoutSeconds: 120,
-}, async (req, res) => {
-  if (req.method !== "POST") return res.status(405).send("Method not allowed");
-  let stripe;
-  let secret;
-  try {
-    guardProject();
-    stripe = stripeClient();
-    secret = stripeWebhookSecret.value();
-    if (!secret?.startsWith("whsec_")) throw Error("Missing webhook secret");
-  } catch {
-    return res.status(503).send("Billing environment unavailable");
-  }
-  let event;
-  try { event = stripe.webhooks.constructEvent(req.rawBody, req.get("stripe-signature"), secret); }
-  catch { return res.status(400).send("Invalid signature"); }
-  if (event.livemode !== (mode === "live")) return res.status(400).send("Billing mode mismatch");
-  try {
-    await billing.handleEvent(stripe, event);
-    return res.status(200).send("Received");
-  } catch (error) {
-    console.error("Stripe webhook needs retry", event.id, error.code ?? error.name);
-    return res.status(500).send("Retry");
-  }
-});
+// Firebase discovers functions before supplying project environment variables.
+for (const mode of ["test", "live"]) {
+  const names = billingFunctionNames(mode);
+  const key = defineSecret(`STRIPE_${mode.toUpperCase()}_SECRET_KEY`);
+  const signature = defineSecret(`STRIPE_${mode.toUpperCase()}_WEBHOOK_SECRET`);
+  const client = () => stripeClient(key, mode);
+  const billing = billingHandlers({ db, stripeClient: client, checkoutOrigin, mode });
+
+  exports[names.status] = callable(billing.getTestBilling, [], mode);
+  exports[names.checkout] = callable(billing.createTestCheckout, [key], mode);
+  exports[names.reconcile] = callable(billing.reconcileTestCheckout, [key], mode);
+  exports[names.cancel] = callable(billing.cancelTestCheckout, [key], mode);
+  exports[names.portal] = callable(billing.createTestBillingPortal, [key], mode);
+
+  exports[names.webhook] = onRequest({ region, secrets: [key, signature], timeoutSeconds: 120 }, async (req, res) => {
+    if (req.method !== "POST") return res.status(405).send("Method not allowed");
+    let stripe;
+    let secret;
+    try {
+      guardProject(mode);
+      stripe = client();
+      secret = signature.value();
+      if (!secret?.startsWith("whsec_")) throw Error("Missing webhook secret");
+    } catch {
+      return res.status(503).send("Billing environment unavailable");
+    }
+    let event;
+    try { event = stripe.webhooks.constructEvent(req.rawBody, req.get("stripe-signature"), secret); }
+    catch { return res.status(400).send("Invalid signature"); }
+    if (event.livemode !== (mode === "live")) return res.status(400).send("Billing mode mismatch");
+    try {
+      await billing.handleEvent(stripe, event);
+      return res.status(200).send("Received");
+    } catch (error) {
+      console.error("Stripe webhook needs retry", event.id, error.code ?? error.name);
+      return res.status(500).send("Retry");
+    }
+  });
+}

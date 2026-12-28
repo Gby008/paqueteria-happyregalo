@@ -70,6 +70,8 @@ Checkout recoge el domicilio fiscal y el número de identificación fiscal cuand
 
 Para un entorno alojado de pruebas, el ID de Firebase debe coincidir con `PAKAY_TEST_PROJECT_ID`, y el origen HTTPS del portal se indica en `BILLING_RETURN_ORIGIN`. Usa `firebase-config.example.js` como plantilla web y una configuración Android del mismo proyecto para el paquete comercial. La carpeta `admin/assets/` se genera con `npm --prefix functions run build:web`.
 
+En un proyecto alojado de pruebas, selecciona las funciones comunes y las funciones de facturación con nombre `Test` al desplegar. La suite local carga ambos grupos de funciones y solo admite operaciones del entorno de prueba.
+
 ## Configuración del entorno comercial
 
 Usa un proyecto Firebase independiente de la aplicación de Happy Regalo y del entorno de pruebas. Habilita Authentication con correo y contraseña, Firestore, Hosting y la facturación de Cloud Functions según la autorización del titular. Registra el paquete Android comercial y la aplicación web en ese proyecto.
@@ -85,5 +87,7 @@ BILLING_RETURN_ORIGIN=https://ID_DEL_PROYECTO.web.app
 Completa `admin/firebase-config.js` a partir de la plantilla con `billingMode` igual a `live`, `expectedCommercialProjectId` y la configuración web del mismo proyecto. Configura Stripe Tax y el portal de facturación en modo real. Guarda la clave de Stripe y la firma del webhook en Secret Manager como `STRIPE_LIVE_SECRET_KEY` y `STRIPE_LIVE_WEBHOOK_SECRET`.
 
 El endpoint comercial se llama `stripeLiveWebhook`. Usa la URL HTTPS del endpoint comercial como destino de los eventos `invoice.paid`, `invoice.payment_failed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `checkout.session.completed` y `checkout.session.expired`. Los eventos y las licencias de cobros reales usan los registros del proyecto comercial.
+
+Comprueba los archivos de configuración con `npm --prefix functions run deploy:commercial -- ID_DEL_PROYECTO --check`. Este comando prepara el portal local y muestra las funciones previstas. Cuando el proyecto y los secretos estén listos, ejecuta el mismo comando sin `--check` para desplegar Firestore, Hosting y las funciones comunes y comerciales del proyecto indicado.
 
 Antes de abrir la contratación, verifica en el proyecto comercial la activación de la licencia de la sede, el desglose de la factura, el portal de suscripción y el acceso desde una instalación firmada en un móvil. En desarrollo, las pruebas del modo real usan respuestas simuladas de Stripe.

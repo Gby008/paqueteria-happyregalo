@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const path = require("node:path");
 const { after, beforeEach, test } = require("node:test");
 const Stripe = require("stripe");
 const { Timestamp } = require("firebase-admin/firestore");
@@ -344,6 +346,23 @@ test("commercial billing requires a distinct project and live credentials", () =
   assert.equal(stripeKeyMatchesMode("sk_test_fixture", "live"), false);
   assert.equal(stripeKeyMatchesMode("sk_live_fixture", "test"), false);
   assert.equal(stripeKeyMatchesMode("rk_live_fixture", "live"), true);
+});
+
+test("Firebase can discover both billing groups before project configuration is loaded", () => {
+  const env = { ...process.env };
+  delete env.PAKAY_BILLING_MODE;
+  const discovered = execFileSync(process.execPath, ["-e", `
+    const api = require("./index");
+    const secretNames = endpoint => endpoint.__endpoint.secretEnvironmentVariables.map(secret => secret.key);
+    process.stdout.write(JSON.stringify({
+      test: secretNames(api.stripeTestWebhook),
+      live: secretNames(api.stripeLiveWebhook),
+    }));
+  `], { cwd: path.join(__dirname, ".."), env, encoding: "utf8" });
+  assert.deepEqual(JSON.parse(discovered), {
+    test: ["STRIPE_TEST_SECRET_KEY", "STRIPE_TEST_WEBHOOK_SECRET"],
+    live: ["STRIPE_LIVE_SECRET_KEY", "STRIPE_LIVE_WEBHOOK_SECRET"],
+  });
 });
 
 test("the Stripe SDK verifies raw webhook signatures in test mode", () => {

@@ -44,7 +44,7 @@ def wait_node(predicate, description):
             matches = [node for node in last if predicate(node)]
             if matches:
                 return matches[0]
-            if any(node.get("text") == "Quickstep isn't responding" for node in last):
+            if any(node.get("text") in {"Quickstep isn't responding", "System UI isn't responding"} for node in last):
                 wait = next((node for node in last if node.get("text") == "Wait"), None)
                 if wait is not None:
                     center(wait)

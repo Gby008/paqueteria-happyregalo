@@ -17,4 +17,16 @@ function stripeKeyMatchesMode(key, mode) {
   return !!match && match[1] === mode;
 }
 
-module.exports = { deploymentMode, stripeKeyMatchesMode };
+function billingFunctionNames(mode) {
+  const tag = mode === "live" ? "Live" : "Test";
+  return {
+    status: `get${tag}Billing`,
+    checkout: `create${tag}Checkout`,
+    reconcile: `reconcile${tag}Checkout`,
+    cancel: `cancel${tag}Checkout`,
+    portal: `create${tag}BillingPortal`,
+    webhook: `stripe${tag}Webhook`,
+  };
+}
+
+module.exports = { deploymentMode, stripeKeyMatchesMode, billingFunctionNames };
