@@ -11,7 +11,10 @@ import com.google.firebase.functions.FirebaseFunctions
 
 object PakayFirebase {
     private val commercial by lazy { !BuildConfig.DEBUG && BuildConfig.PAKAY_COMMERCIAL_PROJECT_ID.isNotBlank() }
+    private val hostedProjectId get() = if (commercial) BuildConfig.PAKAY_COMMERCIAL_PROJECT_ID else BuildConfig.PAKAY_TEST_PROJECT_ID
     val paidLicenseField: String get() = if (commercial) "paidUntil" else "testPaidUntil"
+    val privacyUrl: String get() = if (BuildConfig.DEBUG) "http://${BuildConfig.PAKAY_EMULATOR_HOST}:5000/privacidad.html"
+        else "https://$hostedProjectId.web.app/privacidad.html"
     lateinit var auth: FirebaseAuth
         private set
     lateinit var db: FirebaseFirestore
@@ -31,7 +34,7 @@ object PakayFirebase {
             FirebaseApp.initializeApp(context, options, "pakay-local")
         } else {
             val configured = FirebaseApp.initializeApp(context) ?: return false
-            val allowed = if (commercial) BuildConfig.PAKAY_COMMERCIAL_PROJECT_ID else BuildConfig.PAKAY_TEST_PROJECT_ID
+            val allowed = hostedProjectId
             if (allowed.isBlank() || allowed == "pakay-e8893" || configured.options.projectId != allowed) return false
             configured
         }

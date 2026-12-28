@@ -6,6 +6,8 @@ app/google-services.json
 *.keystore
 admin/assets/
 admin/firebase-config.js
+admin/privacidad.html
+/.pakay-privacidad.json
 functions/.env*
 functions/.secret.local
 node_modules/

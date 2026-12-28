@@ -47,7 +47,9 @@ Ejecuta `gradle :app:bundleRelease -PpakayCommercialProjectId=ID_DEL_PROYECTO` p
 
 La app muestra **Eliminar cuenta** en la pantalla de cuenta y el portal ofrece la misma solicitud en `/contratar.html?cuenta=eliminar`. La cuenta puede iniciar sesión para solicitar la eliminación aunque todavía tenga pendiente verificar el correo.
 
-Las solicitudes pendientes aparecen en el panel de administración. La persona responsable debe tratar la facturación y los datos asociados, resolver las titularidades de sedes y eliminar el acceso y la cuenta de Authentication. El panel verifica la eliminación de la cuenta y sus vínculos antes de cerrar la solicitud. Completa la política de privacidad del servicio con el responsable, el contacto y los criterios de conservación antes de distribuir la app.
+Las solicitudes pendientes aparecen en el panel de administración. La persona responsable debe tratar la facturación y los datos asociados, resolver las titularidades de sedes y eliminar el acceso y la cuenta de Authentication. El panel verifica la eliminación de la cuenta y sus vínculos antes de cerrar la solicitud.
+
+La app y el portal enlazan a `/privacidad.html`. Para generar la política con el responsable fiscal, guarda `.pakay-privacidad.json` en la raíz con los campos `name`, `email` y `taxId` (opcional), o indica la ruta de ese JSON en `PAKAY_PRIVACY_CONFIG`. `npm --prefix functions run build:web` genera la página que se sube a Hosting. Revisa la versión generada y los criterios de conservación antes de publicar.
 
 ## Stripe en su entorno de prueba
 

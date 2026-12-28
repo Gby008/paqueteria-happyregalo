@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -25,6 +26,7 @@ fun CloudConnectionTest() {
     val auth = PakayFirebase.auth
     val db = PakayFirebase.db
     val scope = rememberCoroutineScope()
+    val uriHandler = LocalUriHandler.current
     var registering by remember { mutableStateOf(false) }
     var storeName by remember { mutableStateOf("") }
     var needsSetup by remember { mutableStateOf(false) }
@@ -177,6 +179,10 @@ fun CloudConnectionTest() {
                 TextButton({ confirmDeletion = true }, enabled = !busy) { Text("ELIMINAR CUENTA") }
                 OutlinedButton(::logout, enabled = !busy) { Text("CERRAR SESIÓN") }
             }
+            TextButton({
+                try { uriHandler.openUri(PakayFirebase.privacyUrl) }
+                catch (_: IllegalArgumentException) { status = "No se pudo abrir la política de privacidad." }
+            }) { Text("POLÍTICA DE PRIVACIDAD") }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (status.isNotBlank()) Text(status)
         }

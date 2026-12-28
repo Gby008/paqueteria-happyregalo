@@ -115,6 +115,10 @@ def test_portal_and_admin():
         page = context.new_page()
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(HOST + "/contratar.html")
+        page.get_by_role("link", name="Política de privacidad").click()
+        expect(page.get_by_role("heading", name="Política de privacidad de PAKAY Comercial")).to_be_visible(timeout=20_000)
+        expect(page.get_by_role("link", name="Solicitar eliminación de cuenta")).to_have_attribute("href", "/contratar.html?cuenta=eliminar")
+        page.go_back()
         expect(page.get_by_text("14,90 €", exact=True)).to_be_visible(timeout=20_000)
         expect(page.get_by_text("149,00 €", exact=True)).to_be_visible()
         expect(page.get_by_text("9,90 €", exact=True)).to_be_visible()
@@ -184,7 +188,7 @@ def test_portal_and_admin():
         admin.get_by_role("button", name="Cerrar solicitud").click()
         expect(admin.get_by_text("La cuenta todavía existe en Authentication.")).to_be_visible(timeout=20_000)
         assert not errors, errors
-        print("Portal móvil y panel: alta, dos sedes, regreso de Stripe y solicitud de eliminación verificados.")
+        print("Portal móvil y panel: alta, dos sedes, regreso de Stripe, privacidad y solicitud de eliminación verificados.")
         browser.close()
 
 
