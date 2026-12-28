@@ -93,7 +93,56 @@ function accessHandlers({ db, auth, now = Date.now }) {
     });
   }
 
+  async function findUser(uid) {
+    try { return await auth.getUser(uid); }
+    catch (error) {
+      if (error.code !== "auth/user-not-found") throw error;
+      return null;
+    }
+  }
+
   return {
+    async requestAccountDeletion(request) {
+      const uid = request.auth?.uid;
+      if (!uid) throw new HttpsError("unauthenticated", "Inicia sesión con la cuenta que deseas eliminar.");
+      const user = await findUser(uid);
+      if (!user?.email || user.disabled) {
+        throw new HttpsError("permission-denied", "Esta cuenta no está disponible.");
+      }
+      const ref = db.doc("accountDeletionRequests/" + uid);
+      return db.runTransaction(async tx => {
+        if (!(await tx.get(ref)).exists) {
+          tx.create(ref, { email: user.email, requestedAt: FieldValue.serverTimestamp() });
+        }
+        return { requested: true };
+      });
+    },
+
+    async closeAccountDeletion(request) {
+      await requireAdmin(request);
+      const customerUid = request.data?.customerUid;
+      if (typeof customerUid !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(customerUid)) {
+        throw new HttpsError("invalid-argument", "Identificador de usuario inválido.");
+      }
+      if (await findUser(customerUid)) {
+        throw new HttpsError("failed-precondition", "La cuenta todavía existe en Authentication.");
+      }
+      const ref = db.doc("accountDeletionRequests/" + customerUid);
+      const account = db.doc("accounts/" + customerUid);
+      const ownedSites = db.collection("establishments").where("ownerUid", "==", customerUid).limit(1);
+      return db.runTransaction(async tx => {
+        const { uid } = await requireAdmin(request, tx);
+        const [pending, assigned, owned] = await Promise.all([tx.get(ref), tx.get(account), tx.get(ownedSites)]);
+        if (!pending.exists) return { closed: true };
+        if (assigned.exists || !owned.empty) {
+          throw new HttpsError("failed-precondition", "Resuelve los accesos y la titularidad antes de cerrar la solicitud.");
+        }
+        tx.delete(ref);
+        audit(tx, uid, "closeAccountDeletion");
+        return { closed: true };
+      });
+    },
+
     registerTrial(request) {
       const { uid, email } = signedIn(request);
       const name = nameValue(request.data?.name);

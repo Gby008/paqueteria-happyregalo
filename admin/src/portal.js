@@ -7,8 +7,17 @@ import { byId as $, connect, currency, date, message, option, setStatus } from "
 
 async function start() {
   const { auth, db, call } = await connect("pakay-portal");
-  const pricing = await call("getPricing");
   const mode = new URLSearchParams(location.search);
+  const deletingAccount = mode.get("cuenta") === "eliminar";
+  const pricing = deletingAccount ? null : await call("getPricing");
+  if (deletingAccount) {
+    $("page-title").textContent = "Eliminar tu cuenta de PAKAY";
+    $("page-description").textContent = "Inicia sesión con la cuenta que quieres eliminar y envía la solicitud desde esta página.";
+    $("switch-mode").hidden = true;
+    $("pricing").hidden = true;
+    $("deletion-link").href = "/contratar.html";
+    $("deletion-link").textContent = "Volver a mi cuenta";
+  }
   let returningFromCheckout = mode.get("checkout") === "success";
   let registering = false;
   let stores = [];
@@ -19,6 +28,7 @@ async function start() {
   function activeStore() { return stores.find(store => store.id === $("store").value); }
 
   function renderPlans() {
+    if (deletingAccount) return;
     const store = activeStore();
     const owner = store?.ownerUid === auth.currentUser?.uid && store?.active === true;
     const plans = [
@@ -129,6 +139,8 @@ async function start() {
     const preferred = $("store").value || sessionStorage.getItem("pakayStore");
     $("login").hidden = !!user;
     $("logout").hidden = !user;
+    $("account-deletion").hidden = !deletingAccount || !user;
+    if (deletingAccount) return;
     for (const id of ["verification", "trial", "business"]) $(id).hidden = true;
     billing = null;
     stores = [];
@@ -233,6 +245,10 @@ async function start() {
       "El pago de prueba ya está confirmado." : "Stripe aún está comprobando el intento. Actualiza el estado en unos minutos.");
   });
   $("logout").onclick = () => run(() => signOut(auth));
+  $("request-deletion").onclick = () => run(async () => {
+    await call("requestAccountDeletion");
+    setStatus("Solicitud de eliminación registrada.");
+  });
 
   if (mode.get("checkout") === "cancelled") setStatus("Puedes reanudar o cancelar el intento de contratación.");
   renderPlans();

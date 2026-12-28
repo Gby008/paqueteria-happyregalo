@@ -11,8 +11,8 @@
   <header class="topbar"><img src="/assets/pakay_logo.png" alt="PAKAY" width="124" height="48"><span class="test-label">Entorno de pruebas</span></header>
   <main>
     <div class="page-heading">
-      <h1>Tu cuenta de PAKAY</h1>
-      <p>Gestiona la prueba, la licencia y la facturación de cada establecimiento.</p>
+      <h1 id="page-title">Tu cuenta de PAKAY</h1>
+      <p id="page-description">Gestiona la prueba, la licencia y la facturación de cada establecimiento.</p>
     </div>
     <p id="status" class="status" role="status" aria-live="polite"></p>
     <section id="login">
@@ -58,6 +58,11 @@
         <button id="cancel-checkout" class="secondary" hidden>Cancelar intento</button>
       </div>
     </section>
+    <section id="account-deletion" hidden>
+      <h2>Solicitar la eliminación</h2>
+      <p>Enviaremos la solicitud de eliminación de tu cuenta y sus datos asociados a administración.</p>
+      <button id="request-deletion" type="button">Solicitar eliminación de cuenta</button>
+    </section>
     <section id="pricing">
       <div class="section-heading">
         <h2>Tarifas por establecimiento</h2>
@@ -66,7 +71,10 @@
       <div class="plans" id="plans"></div>
       <p class="detail">Stripe calcula los impuestos y muestra el total antes de confirmar. Los pagos de esta versión son de prueba.</p>
     </section>
-    <button id="logout" class="text-button" hidden>Cerrar sesión</button>
+    <div class="actions">
+      <a id="deletion-link" href="/contratar.html?cuenta=eliminar">Eliminar cuenta</a>
+      <button id="logout" class="text-button" hidden>Cerrar sesión</button>
+    </div>
   </main>
 </body>
 </html>

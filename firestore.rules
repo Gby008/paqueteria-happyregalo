@@ -24,6 +24,9 @@ service cloud.firestore {
       allow get: if admin() || (verified() && request.auth.uid == uid);
       allow list: if admin();
     }
+    match /accountDeletionRequests/{uid} {
+      allow get, list: if admin();
+    }
     match /establishments/{id} {
       allow get: if admin() || (verified() && assigned(id));
       allow list: if admin();

@@ -36,6 +36,7 @@ fun CloudConnectionTest() {
     var busy by remember { mutableStateOf(false) }
     var signedIn by remember { mutableStateOf(auth.currentUser != null) }
     var verified by remember { mutableStateOf(auth.currentUser?.isEmailVerified == true) }
+    var confirmDeletion by remember { mutableStateOf(false) }
 
     fun run(fallback: String, work: suspend () -> Unit) {
         if (busy) return
@@ -173,10 +174,28 @@ fun CloudConnectionTest() {
                         Text("ACTUALIZAR ESTABLECIMIENTOS")
                     }
                 }
+                TextButton({ confirmDeletion = true }, enabled = !busy) { Text("ELIMINAR CUENTA") }
                 OutlinedButton(::logout, enabled = !busy) { Text("CERRAR SESIÓN") }
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (status.isNotBlank()) Text(status)
+        }
+        if (confirmDeletion) {
+            AlertDialog(
+                onDismissRequest = { confirmDeletion = false },
+                title = { Text("Eliminar cuenta") },
+                text = { Text("Enviaremos la solicitud de eliminación de tu cuenta y sus datos asociados a administración.") },
+                confirmButton = {
+                    TextButton({
+                        confirmDeletion = false
+                        run("No se pudo registrar la solicitud.") {
+                            PakayFirebase.functions.getHttpsCallable("requestAccountDeletion").call().await()
+                            status = "Solicitud de eliminación registrada."
+                        }
+                    }) { Text("SOLICITAR ELIMINACIÓN") }
+                },
+                dismissButton = { TextButton({ confirmDeletion = false }) { Text("CANCELAR") } },
+            )
         }
     }
 }

@@ -43,6 +43,12 @@ Registra el paquete `com.happyregalo.paqueteria.comercial` en el proyecto indepe
 
 Ejecuta `gradle :app:bundleRelease -PpakayTestProjectId=ID_DEL_PROYECTO` para generar `app/build/outputs/bundle/release/app-release.aab`. GitHub Actions comprueba la compilación y la firma con una clave temporal. La versión distribuible requiere la configuración y la clave de subida del proyecto comercial.
 
+### Solicitudes de eliminación de cuenta
+
+La app muestra **Eliminar cuenta** en la pantalla de cuenta y el portal ofrece la misma solicitud en `/contratar.html?cuenta=eliminar`. La cuenta puede iniciar sesión para solicitar la eliminación aunque todavía tenga pendiente verificar el correo.
+
+Las solicitudes pendientes aparecen en el panel de administración. La persona responsable debe tratar la facturación y los datos asociados, resolver las titularidades de sedes y eliminar el acceso y la cuenta de Authentication. El panel verifica la eliminación de la cuenta y sus vínculos antes de cerrar la solicitud. Completa la política de privacidad del servicio con el responsable, el contacto y los criterios de conservación antes de distribuir la app.
+
 ## Stripe en su entorno de prueba
 
 ### Vincular el sandbox

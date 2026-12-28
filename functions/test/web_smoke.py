@@ -173,8 +173,18 @@ def test_portal_and_admin():
         expect(denied.locator("#panel")).to_be_hidden()
 
         check_checkout_return(page, trial_store_id)
+        page.get_by_role("link", name="Eliminar cuenta").click()
+        expect(page.get_by_role("heading", name="Eliminar tu cuenta de PAKAY")).to_be_visible(timeout=20_000)
+        expect(page.get_by_role("heading", name="Tarifas por establecimiento")).to_be_hidden()
+        page.get_by_role("button", name="Solicitar eliminación de cuenta").click()
+        expect(page.get_by_text("Solicitud de eliminación registrada.")).to_be_visible(timeout=20_000)
+        admin.get_by_role("button", name="Actualizar solicitudes").click()
+        expect(admin.get_by_role("cell", name=OWNER, exact=True)).to_be_visible(timeout=20_000)
+        admin.once("dialog", lambda dialog: dialog.accept())
+        admin.get_by_role("button", name="Cerrar solicitud").click()
+        expect(admin.get_by_text("La cuenta todavía existe en Authentication.")).to_be_visible(timeout=20_000)
         assert not errors, errors
-        print("Portal móvil y panel: registro, correo, prueba, tarifas, dos sedes, acceso y regreso de Stripe verificados.")
+        print("Portal móvil y panel: alta, dos sedes, regreso de Stripe y solicitud de eliminación verificados.")
         browser.close()
 
 

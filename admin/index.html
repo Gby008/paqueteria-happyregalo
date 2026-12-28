@@ -57,6 +57,19 @@
         </form>
       </section>
       <section>
+        <div class="section-heading">
+          <h2>Solicitudes de eliminación de cuenta</h2>
+          <button id="refresh-deletions" type="button" class="text-button">Actualizar solicitudes</button>
+        </div>
+        <p id="no-deletions" class="detail">No hay solicitudes pendientes.</p>
+        <div class="table-wrap" id="deletion-requests" hidden>
+          <table>
+            <thead><tr><th scope="col">Correo</th><th scope="col">Usuario</th><th scope="col">Fecha</th><th scope="col"><span class="visually-hidden">Acción</span></th></tr></thead>
+            <tbody id="deletion-rows"></tbody>
+          </table>
+        </div>
+      </section>
+      <section>
         <h2>Tarifas sin IVA</h2>
         <form id="pricing-form" class="form-grid">
           <label>Mensual (€)<input id="monthly" type="number" min="0.01" step="0.01" required></label>

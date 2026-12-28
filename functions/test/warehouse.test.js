@@ -54,6 +54,39 @@ test("admin creates a manual customer and can revoke one staff assignment", asyn
   assert.deepEqual(account.establishmentIds, []);
 });
 
+test("account deletion requests belong to the caller and can only be closed after removal", async () => {
+  const f = fixture();
+  const uid = "delete-account-fixture";
+  const email = "delete-account@example.test";
+  await auth.createUser({ uid, email });
+  await db.doc("admins/operator").set({});
+  const subject = { customerUid: uid };
+  const pending = db.doc("accountDeletionRequests/" + uid);
+
+  await assert.rejects(f.access.requestAccountDeletion({ data: subject }), { code: "unauthenticated" });
+  const customer = request(uid, { customerUid: "other" }, false, email);
+  assert.deepEqual(await f.access.requestAccountDeletion(customer), { requested: true });
+  const original = (await pending.get()).data();
+  await f.access.requestAccountDeletion(customer);
+  assert.equal((await pending.get()).data().requestedAt.toMillis(), original.requestedAt.toMillis());
+  assert.equal(original.email, email);
+  assert.equal((await db.doc("accountDeletionRequests/other").get()).exists, false);
+
+  await assert.rejects(f.access.closeAccountDeletion(request(uid, subject)), { code: "permission-denied" });
+  await assert.rejects(f.access.closeAccountDeletion(request("operator", subject)), { code: "failed-precondition" });
+  await seedStore("deletion-site", uid);
+  await auth.deleteUser(uid);
+  await assert.rejects(f.access.requestAccountDeletion(customer), { code: "permission-denied" });
+  await assert.rejects(f.access.closeAccountDeletion(request("operator", subject)), { code: "failed-precondition" });
+
+  await db.doc("establishments/deletion-site").update({ ownerUid: "replacement" });
+  await db.doc("accounts/" + uid).delete();
+  assert.deepEqual(await f.access.closeAccountDeletion(request("operator", subject)), { closed: true });
+  assert.deepEqual(await f.access.closeAccountDeletion(request("operator", subject)), { closed: true });
+  assert.equal((await pending.get()).exists, false);
+  assert.equal((await db.collection("adminAudit").get()).size, 1);
+});
+
 test("two devices receive distinct slots and a duplicate returns the original slot", async () => {
   const f = fixture();
   await seedStore("first", "owner");
@@ -149,6 +182,9 @@ test("emulated Firestore rules isolate tenants, reject client mutations and perm
     await assertFails(getDocs(collection(owner, "establishments")));
     await assertFails(setDoc(doc(owner, path("old")), { packages: {} }));
     await assertFails(getDoc(doc(owner, "stripeTestBilling/old")));
+    await assertFails(getDocs(collection(owner, "accountDeletionRequests")));
+    await assertFails(setDoc(doc(owner, "accountDeletionRequests/owner"), { email: "owner@example.test" }));
+    await assertSucceeds(getDocs(collection(admin, "accountDeletionRequests")));
     await assertSucceeds(getDocs(collection(admin, "establishments")));
     await assertFails(setDoc(doc(admin, "establishments/old"), { testPaidUntil: new Date() }, { merge: true }));
   } finally { await env.cleanup(); }

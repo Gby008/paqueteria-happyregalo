@@ -172,7 +172,13 @@ def main():
     tap("📍 ALMACÉN")
     label("A01")
     check_delivery_history()
-    print("Android: alta, entrada, licencia caducada, entrega e historial por sede verificados.")
+    tap("VOLVER")
+    tap("VOLVER")
+    tap("ESTABLECIMIENTOS")
+    center(scroll_to("ELIMINAR CUENTA"))
+    tap("SOLICITAR ELIMINACIÓN")
+    scroll_to("Solicitud de eliminación registrada.")
+    print("Android: alta, entrada, entrega, historial y solicitud de eliminación verificados.")
 
 
 if __name__ == "__main__":

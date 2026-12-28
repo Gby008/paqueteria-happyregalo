@@ -101,6 +101,38 @@ async function start() {
     $("promo-enabled").checked = p.promoEnabled;
   }
 
+  async function listDeletionRequests() {
+    const snapshot = await getDocsFromServer(collection(db, "accountDeletionRequests"));
+    const requests = snapshot.docs.map(record => ({ uid: record.id, ...record.data() }))
+      .sort((a, b) => a.requestedAt.toMillis() - b.requestedAt.toMillis());
+    $("no-deletions").hidden = requests.length > 0;
+    $("deletion-requests").hidden = requests.length === 0;
+    $("deletion-rows").replaceChildren(...requests.map(request => {
+      const row = document.createElement("tr");
+      for (const value of [request.email, request.uid, date(request.requestedAt.toMillis())]) {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        row.append(cell);
+      }
+      const action = document.createElement("td");
+      const close = document.createElement("button");
+      close.type = "button";
+      close.className = "text-button";
+      close.textContent = "Cerrar solicitud";
+      close.onclick = () => {
+        if (!window.confirm("Confirma que ya se ha eliminado la cuenta y se han tratado sus datos asociados.")) return;
+        run(async () => {
+          await call("closeAccountDeletion", { customerUid: request.uid });
+          await listDeletionRequests();
+          setStatus("Solicitud de eliminación cerrada.");
+        });
+      };
+      action.append(close);
+      row.append(action);
+      return row;
+    }));
+  }
+
   form("login-form", async () => {
     try { await signInWithEmailAndPassword(auth, $("email").value.trim(), $("password").value); }
     finally { $("password").value = ""; }
@@ -147,6 +179,7 @@ async function start() {
   });
   $("reset-editor").onclick = () => edit(null);
   $("refresh").onclick = () => run(listStores);
+  $("refresh-deletions").onclick = () => run(listDeletionRequests);
   $("logout").onclick = () => run(() => signOut(auth));
 
   onAuthStateChanged(auth, async user => {
@@ -159,7 +192,7 @@ async function start() {
       await user.getIdToken(true);
       const admin = await getDocFromServer(doc(db, "admins", user.uid));
       if (!admin.exists()) throw Error("Esta cuenta no tiene acceso de administración.");
-      await Promise.all([listStores(), loadPricing()]);
+      await Promise.all([listStores(), loadPricing(), listDeletionRequests()]);
       if (auth.currentUser?.uid === user.uid) $("panel").hidden = false;
     } catch (error) {
       await signOut(auth);
