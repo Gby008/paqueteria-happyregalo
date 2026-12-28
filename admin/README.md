@@ -48,7 +48,7 @@ La instalación de pruebas usa `com.happyregalo.paqueteria.comercial.debug`. Abr
 
 Ejecuta `npm --prefix functions run emulators`, abre el [portal de pruebas](http://127.0.0.1:5000/contratar.html) y registra un establecimiento con un correo ficticio. Verifica ese correo con el enlace que muestra el emulador de Authentication. Abre el plan mensual y completa Checkout con una tarjeta de prueba y un domicilio del escenario fiscal configurado. [Tarjetas de prueba de Stripe](https://docs.stripe.com/testing)
 
-Comprueba el desglose de impuestos en Checkout y en la factura. Stripe CLI debe mostrar `invoice.paid` con respuesta HTTP 200. Al volver al portal, comprueba que la suscripción está activa, aparece la fecha pagada de la licencia y puedes abrir la factura desde el portal de facturación.
+Comprueba el desglose de impuestos en Checkout y en la factura. Stripe CLI debe mostrar `invoice.paid` con respuesta HTTP 200. Al volver de Checkout, PAKAY verifica el pago pendiente con Stripe y muestra el periodo pagado de la licencia. Si la confirmación tarda, pulsa **Actualizar** en el portal. Abre **Facturas y suscripción** para consultar la factura.
 
 Checkout recoge el domicilio fiscal y el número de identificación fiscal cuando corresponde. El descuento de lanzamiento dura 12 meses y se aplica una vez por titular, hasta completar las 50 plazas. El portal permite consultar facturas, actualizar el método de pago y gestionar la cancelación según la configuración de Stripe. Revisa esos permisos en el portal de la cuenta de prueba. [Documentación de Stripe Tax](https://docs.stripe.com/tax/checkout) · [Documentación de webhooks](https://docs.stripe.com/webhooks)
 

@@ -1,5 +1,6 @@
 """Portal and admin checks against the local demo-pakay Firebase emulators."""
 
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -59,6 +60,51 @@ def verify_email(email):
     post(f"{AUTH}/identitytoolkit.googleapis.com/v1/accounts:update?key=fake-api-key", {"oobCode": code})
 
 
+def check_checkout_return(page, store_id):
+    paid_until = int(datetime(2034, 1, 15, 12, tzinfo=timezone.utc).timestamp() * 1000)
+    checks = []
+
+    def billing_response(route):
+        headers = {
+            "Access-Control-Allow-Origin": HOST,
+            "Access-Control-Allow-Methods": "POST, OPTIONS",
+            "Access-Control-Allow-Headers": "authorization, content-type",
+        }
+        if route.request.method == "OPTIONS":
+            route.fulfill(status=204, headers=headers)
+            return
+
+        selection = route.request.post_data_json["data"]
+        assert selection == {"establishmentId": store_id}, selection
+        if route.request.url.endswith("/reconcileTestCheckout"):
+            checks.append(selection)
+            result = {"state": "paid" if len(checks) == 2 else "processing", "test": True}
+        else:
+            paid = len(checks) == 2
+            result = {
+                "pendingPlan": None if paid else "monthly",
+                "subscriptionStatus": "active" if paid else None,
+                "paidUntil": paid_until if paid else None,
+                "portalAvailable": paid,
+                "test": True,
+            }
+        route.fulfill(json={"result": result}, headers=headers)
+
+    page.route("**/getTestBilling", billing_response)
+    page.route("**/reconcileTestCheckout", billing_response)
+    page.evaluate("storeId => sessionStorage.setItem('pakayStore', storeId)", store_id)
+    page.goto(HOST + "/contratar.html?checkout=success")
+    expect(page.get_by_text("El pago sigue pendiente. Pulsa Actualizar para volver a comprobarlo.")).to_be_visible(timeout=20_000)
+    expect(page.get_by_label("Establecimiento", exact=True)).to_have_value(store_id)
+    expect(page.get_by_role("button", name="Facturas y suscripción")).to_be_hidden()
+
+    page.get_by_role("button", name="Actualizar").click()
+    expect(page.get_by_text("Pago de prueba confirmado.", exact=True)).to_be_visible(timeout=20_000)
+    expect(page.locator("#license")).to_contain_text("2034")
+    expect(page.get_by_role("button", name="Facturas y suscripción")).to_be_visible()
+    assert len(checks) == 2
+
+
 def test_portal_and_admin():
     seed_admin()
     with sync_playwright() as playwright:
@@ -86,6 +132,7 @@ def test_portal_and_admin():
         expect(page.get_by_text("Ya tienes activa la prueba de 30 días.")).to_be_visible(timeout=20_000)
         expect(page.locator("#license")).to_contain_text("Licencia vigente")
         expect(page.get_by_role("button", name="Contratar", exact=True)).to_have_count(3)
+        trial_store_id = page.locator("#store").input_value()
 
         admin_context = browser.new_context(viewport={"width": 1280, "height": 900}, locale="es-ES")
         admin = admin_context.new_page()
@@ -124,8 +171,10 @@ def test_portal_and_admin():
         denied.get_by_role("button", name="Entrar").click()
         expect(denied.get_by_text("Esta cuenta no tiene acceso de administración.")).to_be_visible(timeout=20_000)
         expect(denied.locator("#panel")).to_be_hidden()
+
+        check_checkout_return(page, trial_store_id)
         assert not errors, errors
-        print("Portal móvil y panel: registro, correo, prueba, tarifas, dos sedes y acceso verificados.")
+        print("Portal móvil y panel: registro, correo, prueba, tarifas, dos sedes, acceso y regreso de Stripe verificados.")
         browser.close()
 
 

@@ -26,9 +26,21 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - run: npm ci
       - run: npm test
       - run: npm run build:web
+      - name: Preparar Chromium
+        run: |
+          python -m pip install playwright==1.62.0
+          python -m playwright install --with-deps --only-shell chromium
+      - name: Probar portal y panel
+        working-directory: .
+        run: >-
+          functions/node_modules/.bin/firebase --project demo-pakay emulators:exec --only auth,firestore,functions,hosting
+          "python3 functions/test/web_smoke.py"
 
   android:
     name: Compilar APK Android de pruebas

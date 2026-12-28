@@ -8,6 +8,8 @@ import { byId as $, connect, currency, date, message, option, setStatus } from "
 async function start() {
   const { auth, db, call } = await connect("pakay-portal");
   const pricing = await call("getPricing");
+  const mode = new URLSearchParams(location.search);
+  let returningFromCheckout = mode.get("checkout") === "success";
   let registering = false;
   let stores = [];
   let billing = null;
@@ -74,27 +76,56 @@ async function start() {
     renderPlans();
   }
 
-  async function loadStore() {
+  function renderLicense(store) {
+    const now = Date.now();
+    const expiry = Math.max(store.startsAt?.toMillis() <= now ? store.expiresAt?.toMillis() ?? 0 : 0,
+      store.testPaidUntil?.toMillis() ?? 0, billing?.paidUntil ?? 0);
+    $("license").textContent = !store.active ? "Establecimiento suspendido" :
+      expiry > now ? "Licencia vigente hasta el " + date(expiry) :
+        "Licencia caducada. Puedes consultar y entregar los paquetes existentes.";
+  }
+
+  async function loadStore({ checkPayment = false } = {}) {
     const store = activeStore();
     billing = null;
     renderBilling();
     if (!store) return;
-    const now = Date.now();
-    const expiry = Math.max(store.startsAt?.toMillis() <= now ? store.expiresAt?.toMillis() ?? 0 : 0,
-      store.testPaidUntil?.toMillis() ?? 0);
-    $("license").textContent = !store.active ? "Establecimiento suspendido" :
-      expiry > now ? "Licencia vigente hasta el " + date(expiry) :
-        "Licencia caducada. Puedes consultar y entregar los paquetes existentes.";
+    renderLicense(store);
     if (store.ownerUid === auth.currentUser?.uid) {
+      const checkReturn = returningFromCheckout;
+      returningFromCheckout = false;
+      const selection = { establishmentId: store.id };
       pending = true;
       try {
-        const info = await call("getTestBilling", { establishmentId: store.id });
-        if (activeStore()?.id === store.id) billing = info;
+        let info = await call("getTestBilling", selection);
+        let confirmation = "";
+        if (checkReturn || (checkPayment && info.pendingPlan)) {
+          let state;
+          if (info.pendingPlan) {
+            setStatus("Comprobando el pago de prueba…");
+            try {
+              const result = await call("reconcileTestCheckout", selection);
+              state = result.state;
+              info = await call("getTestBilling", selection);
+            } catch (error) { confirmation = message(error); }
+          }
+          if (!confirmation) {
+            if (info.pendingPlan) confirmation = "El pago sigue pendiente. Pulsa Actualizar para volver a comprobarlo.";
+            else if (info.paidUntil > Date.now()) confirmation = "Pago de prueba confirmado.";
+            else if (state === "expired") confirmation = "La sesión de pago ha caducado. Puedes iniciar otra.";
+            else confirmation = "Todavía no hay un pago de prueba confirmado.";
+          }
+        }
+        if (activeStore()?.id === store.id && auth.currentUser?.uid === store.ownerUid) {
+          billing = info;
+          renderLicense(store);
+          if (confirmation) setStatus(confirmation);
+        }
       } finally { pending = false; renderBilling(); }
     }
   }
 
-  async function refreshUser(user, reload = false) {
+  async function refreshUser(user, { reload = false, checkPayment = false } = {}) {
     const preferred = $("store").value || sessionStorage.getItem("pakayStore");
     $("login").hidden = !!user;
     $("logout").hidden = !user;
@@ -119,7 +150,7 @@ async function start() {
     $("store").replaceChildren(...stores.map(store => option(store.id, store.name)));
     if (stores.some(store => store.id === preferred)) $("store").value = preferred;
     $("business").hidden = false;
-    await loadStore();
+    await loadStore({ checkPayment });
   }
 
   function goToStripe(url) {
@@ -176,7 +207,7 @@ async function start() {
     await sendPasswordResetEmail(auth, $("email").value.trim());
     setStatus("Revisa tu correo para recuperar la contraseña.");
   });
-  $("check-verification").onclick = () => run(() => refreshUser(auth.currentUser, true));
+  $("check-verification").onclick = () => run(() => refreshUser(auth.currentUser, { reload: true }));
   $("resend-verification").onclick = () => run(async () => {
     await sendEmailVerification(auth.currentUser);
     setStatus("Enlace de verificación solicitado.");
@@ -189,7 +220,7 @@ async function start() {
       setStatus("Ya tienes activa la prueba de 30 días.");
     });
   };
-  $("refresh").onclick = () => run(() => refreshUser(auth.currentUser, true));
+  $("refresh").onclick = () => run(() => refreshUser(auth.currentUser, { reload: true, checkPayment: true }));
   $("store").onchange = () => run(loadStore);
   $("manage-billing").onclick = () => run(async () => {
     goToStripe((await call("createTestBillingPortal", { establishmentId: $("store").value })).url);
@@ -203,8 +234,6 @@ async function start() {
   });
   $("logout").onclick = () => run(() => signOut(auth));
 
-  const mode = new URLSearchParams(location.search);
-  if (mode.get("checkout") === "success") setStatus("Puedes comprobar la confirmación del pago de prueba en tu establecimiento.");
   if (mode.get("checkout") === "cancelled") setStatus("Puedes reanudar o cancelar el intento de contratación.");
   renderPlans();
   onAuthStateChanged(auth, user => refreshUser(user).catch(error => setStatus(message(error))));

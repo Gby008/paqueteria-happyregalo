@@ -197,6 +197,43 @@ test("completed Checkout without a paid invoice and failed payment cannot activa
   await assert.rejects(f.inventory(owner({ action: "enter", code: "UNPAID", size: 2 })), { code: "failed-precondition" });
 });
 
+test("the owner can confirm a paid Checkout while its webhook is delayed", async () => {
+  const f = fixture();
+  await account();
+  await seedStore("second", "owner", millis - 1000);
+  await db.doc("accounts/staff").set({ establishmentId: "shop" });
+  const session = await start(f);
+  const sub = f.registerSubscription(session);
+  sub.status = "incomplete";
+  const periodEnd = Math.floor((millis + 31 * DAY) / 1000) * 1000;
+  sub.latest_invoice = invoice(sub, periodEnd, { status: "open", amount_paid: 0 });
+
+  await assert.rejects(f.billing.reconcileTestCheckout(request("staff", place)), { code: "permission-denied" });
+  assert.equal((await f.billing.reconcileTestCheckout(owner({ establishmentId: "second" }))).state, "none");
+  assert.equal((await f.billing.reconcileTestCheckout(owner())).state, "processing");
+  assert.equal((await f.billing.getTestBilling(owner())).paidUntil, null);
+  await assert.rejects(f.inventory(owner({ action: "enter", code: "BEFORE-PAYMENT", size: 2 })), { code: "failed-precondition" });
+
+  sub.status = "active";
+  sub.latest_invoice = invoice(sub, periodEnd);
+  f.unavailableOnRead(true);
+  await assert.rejects(f.billing.reconcileTestCheckout(owner()), /Provider unavailable/);
+  assert.equal((await f.billing.getTestBilling(owner())).pendingPlan, "monthly");
+  f.unavailableOnRead(false);
+
+  assert.equal((await f.billing.reconcileTestCheckout(owner())).state, "paid");
+  assert.equal((await f.billing.reconcileTestCheckout(owner())).state, "none");
+  assert.equal(f.calls.length, 1);
+  const paid = event("invoice.paid", sub.latest_invoice);
+  await f.billing.handleEvent(f.stripe, paid);
+  const status = await f.billing.getTestBilling(owner());
+  assert.equal(status.pendingPlan, null);
+  assert.equal(status.paidUntil, periodEnd);
+  assert.equal(status.portalAvailable, true);
+  assert.equal((await f.inventory(owner({ action: "enter", code: "AFTER-PAYMENT", size: 2 }))).result, "B01");
+  assert.equal((await f.billing.getTestBilling(owner({ establishmentId: "second" }))).paidUntil, null);
+});
+
 test("renewals extend the paid period; cancellation and old events preserve it", async () => {
   const f = fixture();
   await account();

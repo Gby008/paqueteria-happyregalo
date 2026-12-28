@@ -358,6 +358,15 @@ function billingHandlers({ db, stripeClient, checkoutOrigin, now = Date.now }) {
       return { state, ...(state === "open" && { url: session.url }), test: true };
     },
 
+    async reconcileTestCheckout(request) {
+      const { identity, store, refs } = await owned(request, true);
+      const attempt = (await refs.lock.get()).data();
+      if (attempt?.ownerUid !== identity.uid) return { state: "none", test: true };
+      const stripe = stripeClient();
+      const session = await findSession(stripe, store.id, attempt);
+      return { state: await syncSession(stripe, store.id, attempt, session), test: true };
+    },
+
     async cancelTestCheckout(request) {
       const { store, refs } = await owned(request, true);
       const attempt = (await refs.lock.get()).data();

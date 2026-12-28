@@ -67,6 +67,7 @@ exports.getPricing = callable(async () => pricingValue((await getFirestore().doc
 exports.changeInventory = callable(warehouse);
 exports.getTestBilling = callable(billing.getTestBilling);
 exports.createTestCheckout = callable(billing.createTestCheckout, [stripeTestKey]);
+exports.reconcileTestCheckout = callable(billing.reconcileTestCheckout, [stripeTestKey]);
 exports.cancelTestCheckout = callable(billing.cancelTestCheckout, [stripeTestKey]);
 exports.createTestBillingPortal = callable(billing.createTestBillingPortal, [stripeTestKey]);
 
