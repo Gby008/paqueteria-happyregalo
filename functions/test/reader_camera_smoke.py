@@ -18,6 +18,8 @@ def main():
 
     tap("Código con cámara")
     label("Código con cámara correcto")
+
+    # The fixture also shows 73156248 above the OCR guide.
     tap("Número con OCR")
     label("Número con OCR correcto")
 

@@ -390,10 +390,24 @@ fun validateConfig(configs: List<SlotConfig>): String? {
     return null
 }
 
+private val ocrDigitGroups = Regex("\\d+(?: +\\d+)*")
+private const val MIN_OCR_DIGITS = 8
+
+private fun scanGuide(width: Float, height: Float, top: Float): RectF {
+    val horizontalInset = width * 0.05f
+    val verticalInset = height * top
+    return RectF(horizontalInset, verticalInset, width - horizontalInset, height - verticalInset)
+}
+
 @Composable
 @androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class, androidx.camera.view.TransformExperimental::class)
 fun Scanner(ocr: Boolean, nameOcr: Boolean = false, onRead: (String) -> Unit) {
     val c = LocalContext.current
+    val guideTop = when {
+        nameOcr -> 0.465f
+        ocr -> 0.42f
+        else -> 0.36f
+    }
     var locked by remember { mutableStateOf(false) }
     var nameCandidate by remember { mutableStateOf("") }
     var nameError by remember { mutableStateOf("") }
@@ -425,11 +439,12 @@ fun Scanner(ocr: Boolean, nameOcr: Boolean = false, onRead: (String) -> Unit) {
                         scanner.process(input).addOnSuccessListener { bs ->
                             val target = pv.outputTransform
                             val source = ImageProxyTransformFactory().apply { setUsingRotationDegrees(true); setUsingCropRect(false) }.getOutputTransform(proxy)
+                            val guide = scanGuide(pv.width.toFloat(), pv.height.toFloat(), guideTop)
                             val candidates = if (target == null) emptyList() else bs.filter { barcode ->
                                 val bounds = barcode.boundingBox ?: return@filter false
                                 val rect = RectF(bounds)
                                 CoordinateTransform(source, target).mapRect(rect)
-                                rect.left >= pv.width * 0.05f && rect.right <= pv.width * 0.95f && rect.top >= pv.height * 0.36f && rect.bottom <= pv.height * 0.64f
+                                guide.contains(rect)
                             }
                             candidates.singleOrNull()?.rawValue?.let { locked = true; vibrate(c); ContextCompat.getMainExecutor(ctx).execute { onRead(it) }; try { cameraProvider?.unbindAll() } catch (e: Exception) { e.printStackTrace() } } }.addOnCompleteListener { proxy.close() }
                     } else {
@@ -487,7 +502,35 @@ fun Scanner(ocr: Boolean, nameOcr: Boolean = false, onRead: (String) -> Unit) {
                                     }
                                 }
                             } else {
-                                Regex("\\d{8,}").findAll(t.text.replace(" ", "")).firstOrNull()?.value?.let { locked = true; vibrate(c); ContextCompat.getMainExecutor(ctx).execute { onRead(it) }; try { cameraProvider?.unbindAll() } catch (e: Exception) { e.printStackTrace() } }
+                                val target = pv.outputTransform ?: return@addOnSuccessListener
+                                val source = ImageProxyTransformFactory().apply {
+                                    setUsingRotationDegrees(true)
+                                    setUsingCropRect(false)
+                                }.getOutputTransform(proxy)
+                                val transform = CoordinateTransform(source, target)
+                                val guide = scanGuide(pv.width.toFloat(), pv.height.toFloat(), guideTop)
+                                val number = t.textBlocks.asSequence().flatMap { it.lines.asSequence() }
+                                    .filter { line ->
+                                        val bounds = line.boundingBox ?: return@filter false
+                                        val rect = RectF(bounds)
+                                        transform.mapRect(rect)
+                                        guide.contains(rect)
+                                    }
+                                    .flatMap { line -> ocrDigitGroups.findAll(line.text) }
+                                    .flatMap { match ->
+                                        val parts = match.value.split(' ')
+                                        val completeNumbers = parts.filter { it.length >= MIN_OCR_DIGITS }
+                                        if (completeNumbers.size > 1) completeNumbers.asSequence()
+                                        else sequenceOf(parts.joinToString(""))
+                                    }
+                                    .filter { it.length >= MIN_OCR_DIGITS }
+                                    .distinct().take(2).toList().singleOrNull()
+                                if (number != null) {
+                                    locked = true
+                                    vibrate(c)
+                                    ContextCompat.getMainExecutor(ctx).execute { onRead(number) }
+                                    try { cameraProvider?.unbindAll() } catch (e: Exception) { e.printStackTrace() }
+                                }
                             }
                         }.addOnFailureListener { if (nameOcr) { manualRequested = false; nameError = "Error OCR: " + it.message } }.addOnCompleteListener { proxy.close() }
                     }
@@ -502,8 +545,12 @@ fun Scanner(ocr: Boolean, nameOcr: Boolean = false, onRead: (String) -> Unit) {
             }, ContextCompat.getMainExecutor(ctx))
         }
     }, modifier = Modifier.fillMaxSize())
-    if (!ocr || nameOcr) Canvas(Modifier.fillMaxSize()) {
-        val x = size.width * 0.05f; val y = size.height * (if (nameOcr) 0.465f else 0.36f); val w = size.width * 0.90f; val h = size.height * (if (nameOcr) 0.07f else 0.28f)
+    Canvas(Modifier.fillMaxSize()) {
+        val guide = scanGuide(size.width, size.height, guideTop)
+        val x = guide.left
+        val y = guide.top
+        val w = guide.width()
+        val h = guide.height()
         val shade = Color.Black.copy(alpha = 0.65f)
         drawRect(shade, size = Size(size.width, y))
         drawRect(shade, topLeft = Offset(0f, y+h), size = Size(size.width, size.height-y-h))
@@ -518,6 +565,10 @@ fun Scanner(ocr: Boolean, nameOcr: Boolean = false, onRead: (String) -> Unit) {
             if (nameCandidate.isBlank()) Button({ nameError = ""; manualRequested = true }, enabled = !manualRequested, modifier = Modifier.fillMaxWidth()) { Text(if (manualRequested) "LEYENDO…" else "LEER TEXTO") }
             Button({ if (nameCandidate.isNotBlank()) { locked = true; vibrate(c); onRead(nameCandidate) } }, enabled = nameCandidate.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("CAPTURAR NOMBRE") }
             OutlinedButton({ nameCandidate = ""; pendingName = ""; pendingFrames = 0; pendingSince = 0L; nameError = ""; manualRequested = false }, enabled = nameCandidate.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("REPETIR LECTURA") }
+        }
+    } else if (ocr) {
+        Card(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp).fillMaxWidth()) {
+            Text("Centra el número completo en el recuadro.", Modifier.padding(16.dp))
         }
     }
     }
