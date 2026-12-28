@@ -6,7 +6,12 @@ import { doc, getDocFromServer } from "firebase/firestore";
 import { byId as $, connect, currency, date, message, option, setStatus } from "./shared";
 
 async function start() {
-  const { auth, db, call } = await connect("pakay-portal");
+  const { auth, db, call, billingMode } = await connect("pakay-portal");
+  const live = billingMode === "live";
+  const billingTag = live ? "Live" : "Test";
+  const paidLicenseField = live ? "paidUntil" : "testPaidUntil";
+  const payment = live ? "pago" : "pago de prueba";
+  const paymentConfirmed = live ? "Pago confirmado." : "Pago de prueba confirmado.";
   const mode = new URLSearchParams(location.search);
   const deletingAccount = mode.get("cuenta") === "eliminar";
   const pricing = deletingAccount ? null : await call("getPricing");
@@ -77,7 +82,7 @@ async function start() {
       paused: "Pausada", incomplete_expired: "Intento caducado",
     };
     if (billing?.subscriptionStatus) $("subscription").textContent =
-      "Suscripción de prueba: " + (labels[billing.subscriptionStatus] ?? billing.subscriptionStatus) +
+      (live ? "Suscripción: " : "Suscripción de prueba: ") + (labels[billing.subscriptionStatus] ?? billing.subscriptionStatus) +
       (billing.paidUntil ? ". Periodo pagado hasta " + date(billing.paidUntil) : "") +
       (billing.cancelAtPeriodEnd ? ". Se cancelará al finalizar el periodo" : "") + ".";
     $("manage-billing").hidden = !billing?.portalAvailable;
@@ -89,7 +94,7 @@ async function start() {
   function renderLicense(store) {
     const now = Date.now();
     const expiry = Math.max(store.startsAt?.toMillis() <= now ? store.expiresAt?.toMillis() ?? 0 : 0,
-      store.testPaidUntil?.toMillis() ?? 0, billing?.paidUntil ?? 0);
+      store[paidLicenseField]?.toMillis() ?? 0, billing?.paidUntil ?? 0);
     $("license").textContent = !store.active ? "Establecimiento suspendido" :
       expiry > now ? "Licencia vigente hasta el " + date(expiry) :
         "Licencia caducada. Puedes consultar y entregar los paquetes existentes.";
@@ -107,23 +112,23 @@ async function start() {
       const selection = { establishmentId: store.id };
       pending = true;
       try {
-        let info = await call("getTestBilling", selection);
+        let info = await call(`get${billingTag}Billing`, selection);
         let confirmation = "";
         if (checkReturn || (checkPayment && info.pendingPlan)) {
           let state;
           if (info.pendingPlan) {
-            setStatus("Comprobando el pago de prueba…");
+            setStatus(`Comprobando el ${payment}…`);
             try {
-              const result = await call("reconcileTestCheckout", selection);
+              const result = await call(`reconcile${billingTag}Checkout`, selection);
               state = result.state;
-              info = await call("getTestBilling", selection);
+              info = await call(`get${billingTag}Billing`, selection);
             } catch (error) { confirmation = message(error); }
           }
           if (!confirmation) {
             if (info.pendingPlan) confirmation = "El pago sigue pendiente. Pulsa Actualizar para volver a comprobarlo.";
-            else if (info.paidUntil > Date.now()) confirmation = "Pago de prueba confirmado.";
+            else if (info.paidUntil > Date.now()) confirmation = paymentConfirmed;
             else if (state === "expired") confirmation = "La sesión de pago ha caducado. Puedes iniciar otra.";
-            else confirmation = "Todavía no hay un pago de prueba confirmado.";
+            else confirmation = `Todavía no hay un ${payment} confirmado.`;
           }
         }
         if (activeStore()?.id === store.id && auth.currentUser?.uid === store.ownerUid) {
@@ -175,11 +180,11 @@ async function start() {
   }
 
   async function checkout(plan) {
-    const response = await call("createTestCheckout", { establishmentId: $("store").value, plan });
+    const response = await call(`create${billingTag}Checkout`, { establishmentId: $("store").value, plan });
     if (response.url) { goToStripe(response.url); return; }
     await loadStore();
     setStatus(response.state === "expired" ? "La sesión ha caducado. Puedes iniciar otra." :
-      response.state === "paid" ? "Pago de prueba confirmado." : "Stripe está comprobando la sesión. Puedes volver a consultar el estado.");
+      response.state === "paid" ? paymentConfirmed : "Stripe está comprobando la sesión. Puedes volver a consultar el estado.");
   }
 
   async function run(work) {
@@ -235,14 +240,14 @@ async function start() {
   $("refresh").onclick = () => run(() => refreshUser(auth.currentUser, { reload: true, checkPayment: true }));
   $("store").onchange = () => run(loadStore);
   $("manage-billing").onclick = () => run(async () => {
-    goToStripe((await call("createTestBillingPortal", { establishmentId: $("store").value })).url);
+    goToStripe((await call(`create${billingTag}BillingPortal`, { establishmentId: $("store").value })).url);
   });
   $("resume-checkout").onclick = () => run(() => checkout(billing.pendingPlan));
   $("cancel-checkout").onclick = () => run(async () => {
-    const { state } = await call("cancelTestCheckout", { establishmentId: $("store").value });
+    const { state } = await call(`cancel${billingTag}Checkout`, { establishmentId: $("store").value });
     await loadStore();
     setStatus(state === "expired" ? "Intento cancelado." : state === "paid" ?
-      "El pago de prueba ya está confirmado." : "Stripe aún está comprobando el intento. Actualiza el estado en unos minutos.");
+      `El ${payment} ya está confirmado.` : "Stripe aún está comprobando el intento. Actualiza el estado en unos minutos.");
   });
   $("logout").onclick = () => run(() => signOut(auth));
   $("request-deletion").onclick = () => run(async () => {

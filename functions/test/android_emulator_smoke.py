@@ -44,6 +44,10 @@ def wait_node(predicate, description):
             matches = [node for node in last if predicate(node)]
             if matches:
                 return matches[0]
+            if any(node.get("text") == "Quickstep isn't responding" for node in last):
+                wait = next((node for node in last if node.get("text") == "Wait"), None)
+                if wait is not None:
+                    center(wait)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ET.ParseError):
             pass
         time.sleep(1)
@@ -93,7 +97,7 @@ def scroll_to(text):
         x = str((x1 + x2) // 2)
         inset = (y2 - y1) // 10
         adb("shell", "input", "swipe", x, str(y2 - inset), x, str(y1 + inset), "300")
-    raise RuntimeError("Not found after scrolling through delivery history: " + text)
+    raise RuntimeError("Not found after scrolling: " + text)
 
 
 def check_delivery_history():

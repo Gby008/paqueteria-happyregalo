@@ -42,7 +42,7 @@ async function seedStore(id, ownerUid, expiry = millis + 86_400_000, extra = {})
   ]);
 }
 
-function stripeFixture() {
+function stripeFixture(livemode = false) {
   const coupons = new Map(), sessions = new Map(), subscriptions = new Map(), idempotent = new Map();
   const calls = [];
   let failAfterCreate = false;
@@ -62,7 +62,7 @@ function stripeFixture() {
         if (!idempotent.has(idempotencyKey)) {
           const id = "cs_test_" + (sessions.size + 1);
           sessions.set(id, {
-            id, livemode: false, status: "open", url: "https://checkout.stripe.com/" + id,
+            id, livemode, status: "open", url: "https://checkout.stripe.com/" + id,
             metadata: params.metadata, client_reference_id: params.client_reference_id,
             expires_at: params.expires_at, subscription: null,
           });
@@ -96,7 +96,7 @@ function stripeFixture() {
   function registerSubscription(session) {
     const id = "sub_test_" + (subscriptions.size + 1);
     const sub = {
-      id, livemode: false, status: "active", customer: "cus_" + id,
+      id, livemode, status: "active", customer: "cus_" + id,
       cancel_at_period_end: false, metadata: { ...session.metadata }, latest_invoice: null,
     };
     session.status = "complete";
@@ -113,10 +113,10 @@ function stripeFixture() {
   };
 }
 
-function fixture() {
+function fixture(mode = "test") {
   let time = millis;
-  const stripe = stripeFixture();
-  const common = { db, now: () => time };
+  const stripe = stripeFixture(mode === "live");
+  const common = { db, now: () => time, mode };
   return {
     ...stripe, time: () => time, advance: delta => { time += delta; },
     access: accessHandlers({ ...common, auth }),

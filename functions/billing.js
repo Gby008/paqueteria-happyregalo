@@ -10,19 +10,23 @@ const CHECKOUT_WINDOW = STRIPE_MIN_EXPIRY + 60;
 const isId = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const objectId = value => typeof value === "string" ? value : value?.id;
 const invoiceSubscription = invoice => objectId(invoice.parent?.subscription_details?.subscription ?? invoice.subscription);
-const testObject = value => value?.livemode === false && value.metadata?.environment === "test";
 const latestInvoice = subscription => subscription.latest_invoice;
 const isUnavailable = message => new HttpsError("failed-precondition", message);
 
-function billingHandlers({ db, stripeClient, checkoutOrigin, now = Date.now }) {
+function billingHandlers({ db, stripeClient, checkoutOrigin, now = Date.now, mode = "test" }) {
+  const live = mode === "live";
+  const test = !live;
+  const collection = live ? "stripeLive" : "stripeTest";
+  const licenseField = live ? "paidUntil" : "testPaidUntil";
+  const planLabel = live ? "" : " (prueba)";
   const clock = () => Math.floor(now() / 1000);
   const documents = id => ({
     store: db.doc("establishments/" + id),
-    bill: db.doc("stripeTestBilling/" + id),
-    lock: db.doc("stripeTestCheckoutLocks/" + id),
+    bill: db.doc(collection + "Billing/" + id),
+    lock: db.doc(collection + "CheckoutLocks/" + id),
   });
-  const promotion = uid => db.doc("stripeTestPromoClaims/" + uid);
-  const counter = db.doc("stripeTestPromo/counter");
+  const promotion = uid => db.doc(collection + "PromoClaims/" + uid);
+  const counter = db.doc(collection + "Promo/counter");
   const priceRef = db.doc("commercial/pricing");
 
   async function owned(request, allowInactive = false) {
@@ -34,7 +38,7 @@ function billingHandlers({ db, stripeClient, checkoutOrigin, now = Date.now }) {
 
   function checkoutIdentity(value) {
     const { warehouseId, ownerUid, attemptId, plan } = value?.metadata ?? {};
-    if (!testObject(value) || !isId(warehouseId) || !isId(ownerUid) ||
+    if (value?.livemode !== live || value.metadata?.environment !== mode || !isId(warehouseId) || !isId(ownerUid) ||
         !isId(attemptId) || !PLANS.includes(plan)) return null;
     return { warehouseId, ownerUid, attemptId, plan };
   }
@@ -89,7 +93,7 @@ function billingHandlers({ db, stripeClient, checkoutOrigin, now = Date.now }) {
         throw isUnavailable("Gestiona la suscripción existente desde el portal.");
       }
       const cfg = pricingValue(p.data());
-      const attemptId = db.collection("stripeTestCheckoutAttempts").doc().id;
+      const attemptId = db.collection(collection + "CheckoutAttempts").doc().id;
       const attempt = {
         attemptId, plan, ownerUid: identity.uid, email: identity.email, origin,
         created, expires: created + CHECKOUT_WINDOW,
@@ -133,12 +137,12 @@ function billingHandlers({ db, stripeClient, checkoutOrigin, now = Date.now }) {
 
   async function createSession(stripe, id, attempt) {
     const { attemptId, plan, ownerUid, email, cents, origin, expires } = attempt;
-    const metadata = { attemptId, warehouseId: id, plan, ownerUid, environment: "test" };
+    const metadata = { attemptId, warehouseId: id, plan, ownerUid, environment: mode };
     const coupon = plan === "launch" ? await stripe.coupons.create({
       amount_off: cents - attempt.promoCents,
       currency: "eur", duration: "repeating", duration_in_months: attempt.promoMonths,
-      name: "PAKAY lanzamiento (prueba)",
-    }, { idempotencyKey: "pakay-test-coupon-" + attemptId }) : null;
+      name: "PAKAY lanzamiento" + planLabel,
+    }, { idempotencyKey: `pakay-${mode}-coupon-${attemptId}` }) : null;
     const session = await stripe.checkout.sessions.create({
       mode: "subscription", payment_method_types: ["card"],
       automatic_tax: { enabled: true }, tax_id_collection: { enabled: true },
@@ -150,14 +154,14 @@ function billingHandlers({ db, stripeClient, checkoutOrigin, now = Date.now }) {
         price_data: {
           currency: "eur", tax_behavior: "exclusive", unit_amount: cents,
           recurring: { interval: plan === "annual" ? "year" : "month" },
-          product_data: { name: plan === "annual" ? "PAKAY anual (prueba)" : "PAKAY mensual (prueba)" },
+          product_data: { name: (plan === "annual" ? "PAKAY anual" : "PAKAY mensual") + planLabel },
         },
       }],
       ...(coupon && { discounts: [{ coupon: coupon.id }] }),
       success_url: origin + "/contratar.html?checkout=success",
       cancel_url: origin + "/contratar.html?checkout=cancelled",
       expires_at: expires,
-    }, { idempotencyKey: "pakay-test-checkout-" + attemptId });
+    }, { idempotencyKey: `pakay-${mode}-checkout-${attemptId}` });
     if (!validSession(session, id, attempt)) throw Error("Checkout metadata mismatch");
     const { lock } = documents(id);
     await db.runTransaction(async tx => {
@@ -171,7 +175,7 @@ function billingHandlers({ db, stripeClient, checkoutOrigin, now = Date.now }) {
     if (!metadata || !isId(subscription.id)) return false;
     const { warehouseId, ownerUid, attemptId, plan } = metadata;
     const refs = documents(warehouseId);
-    const receipt = event && db.doc("stripeTestEvents/" + event.id);
+    const receipt = event && db.doc(collection + "Events/" + event.id);
     const items = invoice?.lines?.data ?? [];
     const periods = items.filter(line => {
       const details = line.parent?.subscription_item_details;
@@ -179,7 +183,7 @@ function billingHandlers({ db, stripeClient, checkoutOrigin, now = Date.now }) {
         (details ? details.proration === false : line.proration !== true) &&
         Number.isSafeInteger(line.period?.end) && line.period.end > 0;
     }).map(line => line.period.end * 1000);
-    const paidThrough = invoice?.livemode === false && invoice.status === "paid" &&
+    const paidThrough = invoice?.livemode === live && invoice.status === "paid" &&
       invoice.currency === "eur" && invoice.amount_paid > 0 &&
       invoiceSubscription(invoice) === subscription.id ? Math.max(0, ...periods) : 0;
     if (invoice && !paidThrough) return false;
@@ -215,8 +219,8 @@ function billingHandlers({ db, stripeClient, checkoutOrigin, now = Date.now }) {
         updatedAt: stamp,
       }, { merge: true });
       if (paidThrough) {
-        const previousLicense = s.data().testPaidUntil?.toMillis() ?? 0;
-        if (paidThrough > previousLicense) tx.update(refs.store, { testPaidUntil: Timestamp.fromMillis(paidThrough) });
+        const previousLicense = s.data()[licenseField]?.toMillis() ?? 0;
+        if (paidThrough > previousLicense) tx.update(refs.store, { [licenseField]: Timestamp.fromMillis(paidThrough) });
         if (claim) tx.update(promoRef, { state: "redeemed", redeemedAt: stamp });
         if (currentAttempt) tx.delete(refs.lock);
       }
@@ -254,7 +258,7 @@ function billingHandlers({ db, stripeClient, checkoutOrigin, now = Date.now }) {
   }
 
   async function recoverExpiredLaunchAttempts(stripe) {
-    const expired = await db.collection("stripeTestCheckoutLocks")
+    const expired = await db.collection(collection + "CheckoutLocks")
       .where("plan", "==", "launch").where("expires", "<=", clock()).orderBy("expires").limit(50).get();
     for (let i = 0; i < expired.size; i += 5) {
       const outcomes = await Promise.allSettled(expired.docs.slice(i, i + 5).map(async doc => {
@@ -262,13 +266,13 @@ function billingHandlers({ db, stripeClient, checkoutOrigin, now = Date.now }) {
         await syncSession(stripe, doc.id, attempt, await findSession(stripe, doc.id, attempt));
       }));
       if (outcomes.some(outcome => outcome.status === "rejected")) {
-        console.warn("Some expired Stripe test sessions will be checked again.");
+        console.warn("Some expired Stripe sessions will be checked again.");
       }
     }
   }
 
   async function handleEvent(stripe, event) {
-    if (event.livemode !== false) return;
+    if (event.livemode !== live) return;
     const object = event.data.object;
     if (event.type === "checkout.session.expired") {
       const metadata = checkoutIdentity(object);
@@ -321,7 +325,7 @@ function billingHandlers({ db, stripeClient, checkoutOrigin, now = Date.now }) {
       const attempt = l.data()?.ownerUid === identity.uid ? l.data() : null;
       const bill = b.data()?.ownerUid === identity.uid ? b.data() : null;
       return {
-        test: true,
+        test,
         pendingPlan: attempt?.plan ?? null,
         pendingExpiresAt: Number.isSafeInteger(attempt?.expires) ? attempt.expires * 1000 : null,
         subscriptionStatus: bill?.subscriptionStatus ?? null,
@@ -345,7 +349,7 @@ function billingHandlers({ db, stripeClient, checkoutOrigin, now = Date.now }) {
       if (existing?.expires <= clock()) {
         const prior = await findSession(stripe, store.id, existing);
         const state = await syncSession(stripe, store.id, existing, prior);
-        if (state === "paid" || state === "processing") return { state, test: true };
+        if (state === "paid" || state === "processing") return { state, test };
       }
       const attempt = await reserve(store, identity, plan, origin);
       let session;
@@ -355,22 +359,22 @@ function billingHandlers({ db, stripeClient, checkoutOrigin, now = Date.now }) {
         session = await createSession(stripe, store.id, attempt);
       }
       const state = await syncSession(stripe, store.id, attempt, session);
-      return { state, ...(state === "open" && { url: session.url }), test: true };
+      return { state, ...(state === "open" && { url: session.url }), test };
     },
 
     async reconcileTestCheckout(request) {
       const { identity, store, refs } = await owned(request, true);
       const attempt = (await refs.lock.get()).data();
-      if (attempt?.ownerUid !== identity.uid) return { state: "none", test: true };
+      if (attempt?.ownerUid !== identity.uid) return { state: "none", test };
       const stripe = stripeClient();
       const session = await findSession(stripe, store.id, attempt);
-      return { state: await syncSession(stripe, store.id, attempt, session), test: true };
+      return { state: await syncSession(stripe, store.id, attempt, session), test };
     },
 
     async cancelTestCheckout(request) {
       const { store, refs } = await owned(request, true);
       const attempt = (await refs.lock.get()).data();
-      if (!attempt) return { state: "expired", test: true };
+      if (!attempt) return { state: "expired", test };
       const stripe = stripeClient();
       let session = await findSession(stripe, store.id, attempt);
       if (session?.status === "open") {
@@ -380,13 +384,13 @@ function billingHandlers({ db, stripeClient, checkoutOrigin, now = Date.now }) {
           if (session?.status === "open") throw new HttpsError("unavailable", "No se pudo cancelar. Vuelve a intentarlo.");
         }
       }
-      return { state: await syncSession(stripe, store.id, attempt, session), test: true };
+      return { state: await syncSession(stripe, store.id, attempt, session), test };
     },
 
     async createTestBillingPortal(request) {
       const { identity, store, refs } = await owned(request, true);
       const bill = (await refs.bill.get()).data();
-      if (bill?.ownerUid !== identity.uid || !bill.subscriptionId) throw isUnavailable("Todavía no hay una suscripción de prueba.");
+      if (bill?.ownerUid !== identity.uid || !bill.subscriptionId) throw isUnavailable("Todavía no hay una suscripción" + (test ? " de prueba." : "."));
       const stripe = stripeClient();
       const sub = await stripe.subscriptions.retrieve(bill.subscriptionId);
       const metadata = checkoutIdentity(sub);
@@ -397,7 +401,7 @@ function billingHandlers({ db, stripeClient, checkoutOrigin, now = Date.now }) {
       const session = await stripe.billingPortal.sessions.create({
         customer: objectId(sub.customer), return_url: checkoutOrigin() + "/contratar.html?billing=returned",
       });
-      return { url: session.url, test: true };
+      return { url: session.url, test };
     },
   };
 }

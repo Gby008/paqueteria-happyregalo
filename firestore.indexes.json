@@ -7,6 +7,14 @@
         { "fieldPath": "plan", "order": "ASCENDING" },
         { "fieldPath": "expires", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "stripeLiveCheckoutLocks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "plan", "order": "ASCENDING" },
+        { "fieldPath": "expires", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

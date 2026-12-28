@@ -62,7 +62,7 @@ fun CloudWarehouseScreen(establishment: String, establishmentName: String, back:
             suspended = confirmed && doc?.getBoolean("active") == false
             expiry = doc?.getTimestamp("expiresAt")?.toDate()?.time
             start = doc?.getTimestamp("startsAt")?.toDate()?.time
-            paidUntil = doc?.getTimestamp("testPaidUntil")?.toDate()?.time
+            paidUntil = doc?.getTimestamp(PakayFirebase.paidLicenseField)?.toDate()?.time
             pilot = doc?.getString("license") == "pilot" &&
                 doc.getString("ownerUid") == PakayFirebase.auth.currentUser?.uid
         }

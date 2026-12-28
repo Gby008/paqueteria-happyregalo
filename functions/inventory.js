@@ -52,7 +52,7 @@ function assertLocations(slots, packages) {
   }
 }
 
-function warehouseHandler({ db, now = Date.now }) {
+function warehouseHandler({ db, now = Date.now, mode = "test" }) {
   return request => {
     const identity = signedIn(request);
     const { establishmentId, action, code: rawCode, size, recipient, location, config, items } = request.data ?? {};
@@ -62,7 +62,7 @@ function warehouseHandler({ db, now = Date.now }) {
     return db.runTransaction(async tx => {
       const store = await establishment(db, identity, establishmentId, tx);
       const time = now();
-      if (action !== "deliver" && !licenseIsActive(store.data, time)) {
+      if (action !== "deliver" && !licenseIsActive(store.data, time, mode)) {
         blocked("La licencia ha caducado. Puedes localizar y entregar los paquetes existentes.");
       }
       if (action === "import" && (store.data.license !== "pilot" || store.data.ownerUid !== identity.uid)) {

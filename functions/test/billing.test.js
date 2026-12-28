@@ -1,6 +1,8 @@
 const assert = require("node:assert/strict");
 const { after, beforeEach, test } = require("node:test");
 const Stripe = require("stripe");
+const { Timestamp } = require("firebase-admin/firestore");
+const { deploymentMode, stripeKeyMatchesMode } = require("../deployment");
 const { clearDatabase, db, fixture, millis, request, seedStore } = require("./fixture");
 
 const DAY = 86_400_000;
@@ -287,6 +289,61 @@ test("noncommercial or live events leave test license data unchanged", async () 
   sub.metadata.environment = "another";
   await f.billing.handleEvent(f.stripe, value);
   assert.equal((await db.doc("establishments/shop").get()).data().testPaidUntil, undefined);
+});
+
+test("live billing accepts only its own paid invoices and ignores sandbox licenses", async () => {
+  const f = fixture("live");
+  await seedStore("shop", "owner", millis - 1000, { testPaidUntil: Timestamp.fromMillis(millis + DAY) });
+  await seedStore("second", "owner", millis - 1000);
+  const enter = code => f.inventory(owner({ action: "enter", code, size: 2 }));
+  await assert.rejects(enter("BEFORE-LIVE-PAYMENT"), { code: "failed-precondition" });
+
+  const session = await start(f);
+  assert.equal(session.livemode, true);
+  assert.equal(session.metadata.environment, "live");
+  assert.equal(f.calls[0].line_items[0].price_data.product_data.name, "PAKAY mensual");
+  assert.equal((await db.doc("stripeTestCheckoutLocks/shop").get()).exists, false);
+  const sub = f.registerSubscription(session);
+  const periodEnd = Math.floor((millis + 31 * DAY) / 1000) * 1000;
+  const billing = () => f.billing.getTestBilling(owner());
+
+  const payment = event("invoice.paid", invoice(sub, periodEnd, { livemode: true }));
+  await f.billing.handleEvent(f.stripe, payment);
+  assert.equal((await billing()).paidUntil, null);
+  await f.billing.handleEvent(f.stripe, { ...payment, livemode: true, data: { object: invoice(sub, periodEnd) } });
+  assert.equal((await billing()).paidUntil, null);
+  sub.metadata.environment = "test";
+  await f.billing.handleEvent(f.stripe, { ...payment, livemode: true });
+  assert.equal((await billing()).paidUntil, null);
+
+  sub.metadata.environment = "live";
+  await f.billing.handleEvent(f.stripe, { ...payment, livemode: true });
+  const status = await billing();
+  assert.equal(status.test, false);
+  assert.equal(status.paidUntil, periodEnd);
+  assert.equal((await enter("AFTER-LIVE-PAYMENT")).result, "B01");
+  assert.equal((await db.doc("establishments/second").get()).data().paidUntil, undefined);
+  const data = (await db.doc("establishments/shop").get()).data();
+  assert.equal(data.paidUntil.toMillis(), periodEnd);
+  assert.equal(data.testPaidUntil.toMillis(), millis + DAY);
+});
+
+test("commercial billing requires a distinct project and live credentials", () => {
+  const env = {
+    PAKAY_BILLING_MODE: "live",
+    PAKAY_COMMERCIAL_PROJECT_ID: "pakay-real-fixture",
+    PAKAY_TEST_PROJECT_ID: "pakay-test-fixture",
+  };
+  assert.equal(deploymentMode("pakay-real-fixture", env), "live");
+  assert.equal(deploymentMode("pakay-test-fixture", env), null);
+  assert.equal(deploymentMode("pakay-e8893", { ...env, PAKAY_COMMERCIAL_PROJECT_ID: "pakay-e8893" }), null);
+  assert.equal(deploymentMode("pakay-real-fixture", { ...env, PAKAY_TEST_PROJECT_ID: "pakay-real-fixture" }), null);
+  const emulator = { ...env, FUNCTIONS_EMULATOR: "true", FIRESTORE_EMULATOR_HOST: "127.0.0.1:8080", FIREBASE_AUTH_EMULATOR_HOST: "127.0.0.1:9099" };
+  assert.equal(deploymentMode("demo-pakay", emulator), null);
+  assert.equal(deploymentMode("demo-pakay", { ...emulator, PAKAY_BILLING_MODE: "test" }), "test");
+  assert.equal(stripeKeyMatchesMode("sk_test_fixture", "live"), false);
+  assert.equal(stripeKeyMatchesMode("sk_live_fixture", "test"), false);
+  assert.equal(stripeKeyMatchesMode("rk_live_fixture", "live"), true);
 });
 
 test("the Stripe SDK verifies raw webhook signatures in test mode", () => {

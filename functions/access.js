@@ -51,10 +51,11 @@ function requireOwner(store, identity) {
   }
 }
 
-function licenseIsActive(data, now) {
+function licenseIsActive(data, now, mode = "test") {
+  const paidUntil = mode === "live" ? data.paidUntil : data.testPaidUntil;
   return data.active === true &&
     ((data.startsAt?.toMillis() <= now && data.expiresAt?.toMillis() > now) ||
-     data.testPaidUntil?.toMillis() > now);
+     paidUntil?.toMillis() > now);
 }
 
 function pricingValue(value = DEFAULT_PRICING) {
@@ -78,7 +79,8 @@ function nameValue(value) {
   return name;
 }
 
-function accessHandlers({ db, auth, now = Date.now }) {
+function accessHandlers({ db, auth, now = Date.now, mode = "test" }) {
+  const stripeCollection = mode === "live" ? "stripeLive" : "stripeTest";
   async function requireAdmin(request, transaction) {
     const identity = signedIn(request);
     const ref = db.doc("admins/" + identity.uid);
@@ -276,7 +278,7 @@ function accessHandlers({ db, auth, now = Date.now }) {
         if (role === "owner" && owner && owner !== user.uid) {
           // A Stripe customer owns their own invoices. Never hand those records to a different account.
           const [bill, lock] = await Promise.all([
-            tx.get(db.doc("stripeTestBilling/" + id)), tx.get(db.doc("stripeTestCheckoutLocks/" + id)),
+            tx.get(db.doc(stripeCollection + "Billing/" + id)), tx.get(db.doc(stripeCollection + "CheckoutLocks/" + id)),
           ]);
           if (bill.exists || lock.exists) {
             throw new HttpsError("failed-precondition", "Resuelve la facturación antes de transferir la titularidad.");

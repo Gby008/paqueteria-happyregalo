@@ -17,7 +17,8 @@ function midnightInMadrid(day) {
 }
 
 async function start() {
-  const { auth, db, call } = await connect("pakay-admin");
+  const { auth, db, call, billingMode } = await connect("pakay-admin");
+  const paidLicenseField = billingMode === "live" ? "paidUntil" : "testPaidUntil";
   let editing = false;
   let busy = false;
 
@@ -64,8 +65,8 @@ async function start() {
     const rows = stores.map(store => {
       const row = document.createElement("tr");
       const manual = store.startsAt?.toMillis() <= now ? store.expiresAt?.toMillis() ?? 0 : 0;
-      const simulated = store.testPaidUntil?.toMillis() ?? 0;
-      const until = Math.max(manual, simulated);
+      const paid = store[paidLicenseField]?.toMillis() ?? 0;
+      const until = Math.max(manual, paid);
       const values = [store.name, { trial: "Prueba", paid: "Comercial", pilot: "Piloto" }[store.license],
         until ? date(until === manual ? until - 1 : until) : "—",
         !store.active ? "Suspendido" : until > now ? "Vigente" : "Sin licencia vigente",

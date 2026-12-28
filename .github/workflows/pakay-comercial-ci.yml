@@ -85,7 +85,7 @@ jobs:
             "configuration_version": "1"
           }
           FIREBASE_FIXTURE
-          gradle :app:bundleRelease -PpakayTestProjectId=pakay-ci-bundle
+          gradle :app:bundleRelease -PpakayCommercialProjectId=pakay-ci-bundle
           LC_ALL=C jarsigner -verify app/build/outputs/bundle/release/app-release.aab | grep -Fx 'jar verified.'
       - uses: actions/upload-artifact@v4
         with:

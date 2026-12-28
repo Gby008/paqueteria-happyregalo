@@ -9,16 +9,21 @@ const loopback = ["localhost", "127.0.0.1"].includes(location.hostname);
 
 export async function connect(appName) {
   let options;
+  let billingMode = "test";
   if (loopback) {
     options = { projectId: "demo-pakay", apiKey: "fake-api-key", appId: "1:123456789:web:1a2b3c4d5e6f" };
   } else {
     const path = "/firebase-config.js";
-    const { firebaseConfig, expectedTestProjectId } = await import(path);
-    if (!expectedTestProjectId || expectedTestProjectId === "pakay-e8893" ||
-        expectedTestProjectId !== firebaseConfig?.projectId) {
-      throw Error("Configura el proyecto independiente de pruebas.");
+    const config = await import(path);
+    billingMode = config.billingMode ?? "test";
+    const live = billingMode === "live";
+    const expected = live ? config.expectedCommercialProjectId : config.expectedTestProjectId;
+    if (!["test", "live"].includes(billingMode) || !expected || expected === "pakay-e8893" ||
+        expected.startsWith("demo-") || expected !== config.firebaseConfig?.projectId ||
+        (live && expected === config.expectedTestProjectId)) {
+      throw Error("Configura un proyecto independiente para este entorno de PAKAY Comercial.");
     }
-    options = firebaseConfig;
+    options = config.firebaseConfig;
   }
   const app = initializeApp(options, appName);
   const auth = getAuth(app);
@@ -29,7 +34,8 @@ export async function connect(appName) {
     connectFirestoreEmulator(db, location.hostname, 8080);
     connectFunctionsEmulator(functions, location.hostname, 5001);
   }
-  return { auth, db, call: async (name, data) => (await httpsCallable(functions, name, { timeout: 125_000 })(data)).data };
+  document.querySelectorAll(".test-label").forEach(element => { element.hidden = billingMode === "live"; });
+  return { auth, db, billingMode, call: async (name, data) => (await httpsCallable(functions, name, { timeout: 125_000 })(data)).data };
 }
 
 export function message(error) {

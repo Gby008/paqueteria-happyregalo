@@ -39,9 +39,9 @@ La instalación de pruebas usa `com.happyregalo.paqueteria.comercial.debug`. Abr
 
 ### Paquete comercial para Google Play
 
-Registra el paquete `com.happyregalo.paqueteria.comercial` en el proyecto independiente de Firebase. Guarda su `google-services.json` en `app/` e indica el mismo ID de proyecto mediante `-PpakayTestProjectId`. Configura de forma privada `PAKAY_COMERCIAL_KEYSTORE_PATH`, `PAKAY_COMERCIAL_STORE_PASSWORD`, `PAKAY_COMERCIAL_KEY_ALIAS` y `PAKAY_COMERCIAL_KEY_PASSWORD` con la clave de subida de PAKAY Comercial.
+Registra el paquete `com.happyregalo.paqueteria.comercial` en el proyecto independiente de Firebase. Guarda su `google-services.json` en `app/` e indica el mismo ID con `-PpakayCommercialProjectId` para la versión comercial o con `-PpakayTestProjectId` para un piloto alojado. Configura de forma privada `PAKAY_COMERCIAL_KEYSTORE_PATH`, `PAKAY_COMERCIAL_STORE_PASSWORD`, `PAKAY_COMERCIAL_KEY_ALIAS` y `PAKAY_COMERCIAL_KEY_PASSWORD` con la clave de subida de PAKAY Comercial.
 
-Ejecuta `gradle :app:bundleRelease -PpakayTestProjectId=ID_DEL_PROYECTO` para generar `app/build/outputs/bundle/release/app-release.aab`. GitHub Actions comprueba la compilación y la firma con una clave temporal. La versión distribuible requiere la configuración y la clave de subida del proyecto comercial.
+Ejecuta `gradle :app:bundleRelease -PpakayCommercialProjectId=ID_DEL_PROYECTO` para generar `app/build/outputs/bundle/release/app-release.aab`. GitHub Actions comprueba la compilación y la firma con una clave temporal. La versión distribuible requiere la configuración y la clave de subida del proyecto comercial.
 
 ### Solicitudes de eliminación de cuenta
 
@@ -67,3 +67,21 @@ Comprueba el desglose de impuestos en Checkout y en la factura. Stripe CLI debe 
 Checkout recoge el domicilio fiscal y el número de identificación fiscal cuando corresponde. El descuento de lanzamiento dura 12 meses y se aplica una vez por titular, hasta completar las 50 plazas. El portal permite consultar facturas, actualizar el método de pago y gestionar la cancelación según la configuración de Stripe. Revisa esos permisos en el portal de la cuenta de prueba. [Documentación de Stripe Tax](https://docs.stripe.com/tax/checkout) · [Documentación de webhooks](https://docs.stripe.com/webhooks)
 
 Para un entorno alojado de pruebas, el ID de Firebase debe coincidir con `PAKAY_TEST_PROJECT_ID`, y el origen HTTPS del portal se indica en `BILLING_RETURN_ORIGIN`. Usa `firebase-config.example.js` como plantilla web y una configuración Android del mismo proyecto para el paquete comercial. La carpeta `admin/assets/` se genera con `npm --prefix functions run build:web`.
+
+## Configuración del entorno comercial
+
+Usa un proyecto Firebase independiente de la aplicación de Happy Regalo y del entorno de pruebas. Habilita Authentication con correo y contraseña, Firestore, Hosting y la facturación de Cloud Functions según la autorización del titular. Registra el paquete Android comercial y la aplicación web en ese proyecto.
+
+Guarda estos valores en `functions/.env.ID_DEL_PROYECTO` con el ID y el dominio del proyecto comercial:
+
+```dotenv
+PAKAY_BILLING_MODE=live
+PAKAY_COMMERCIAL_PROJECT_ID=ID_DEL_PROYECTO
+BILLING_RETURN_ORIGIN=https://ID_DEL_PROYECTO.web.app
+```
+
+Completa `admin/firebase-config.js` a partir de la plantilla con `billingMode` igual a `live`, `expectedCommercialProjectId` y la configuración web del mismo proyecto. Configura Stripe Tax y el portal de facturación en modo real. Guarda la clave de Stripe y la firma del webhook en Secret Manager como `STRIPE_LIVE_SECRET_KEY` y `STRIPE_LIVE_WEBHOOK_SECRET`.
+
+El endpoint comercial se llama `stripeLiveWebhook`. Usa la URL HTTPS del endpoint comercial como destino de los eventos `invoice.paid`, `invoice.payment_failed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `checkout.session.completed` y `checkout.session.expired`. Los eventos y las licencias de cobros reales usan los registros del proyecto comercial.
+
+Antes de abrir la contratación, verifica en el proyecto comercial la activación de la licencia de la sede, el desglose de la factura, el portal de suscripción y el acceso desde una instalación firmada en un móvil. En desarrollo, las pruebas del modo real usan respuestas simuladas de Stripe.

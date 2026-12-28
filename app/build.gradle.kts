@@ -16,7 +16,13 @@ require(emulatorHost in setOf("10.0.2.2", "127.0.0.1", "localhost")) {
     "Use the Android emulator or adb reverse for the PAKAY Firebase emulators."
 }
 val testProjectId = providers.gradleProperty("pakayTestProjectId").orElse("").get()
-require(testProjectId.isEmpty() || (testProjectId.matches(Regex("[a-z][a-z0-9-]{4,29}")) && testProjectId != "pakay-e8893"))
+val commercialProjectId = providers.gradleProperty("pakayCommercialProjectId").orElse("").get()
+val hostedProjectId = commercialProjectId.ifBlank { testProjectId }
+require(listOf(testProjectId, commercialProjectId).filter(String::isNotEmpty).all {
+    it.matches(Regex("[a-z][a-z0-9-]{4,29}")) && it != "pakay-e8893" && !it.startsWith("demo-")
+} && (commercialProjectId.isBlank() || commercialProjectId != testProjectId)) {
+    "Use independent Firebase project IDs for commercial and test builds."
+}
 
 val releaseKeystore = providers.environmentVariable("PAKAY_COMERCIAL_KEYSTORE_PATH").orNull
 val releaseStorePassword = providers.environmentVariable("PAKAY_COMERCIAL_STORE_PASSWORD").orNull
@@ -28,12 +34,12 @@ if (signRelease) {
     require(signingValues.none { it.isNullOrBlank() } && file(requireNotNull(releaseKeystore)).isFile) {
         "Set all four PAKAY_COMERCIAL signing variables and provide the commercial keystore."
     }
-    require(testProjectId.isNotBlank() && firebaseConfig.isFile) {
+    require(hostedProjectId.isNotBlank() && firebaseConfig.isFile) {
         "Provide the Firebase configuration and project ID for the independent commercial app."
     }
     val config = JsonSlurper().parse(firebaseConfig) as? Map<*, *>
     val projectInfo = config?.get("project_info") as? Map<*, *>
-    require(projectInfo?.get("project_id") == testProjectId) {
+    require(projectInfo?.get("project_id") == hostedProjectId) {
         "The Firebase configuration must match the independent commercial project."
     }
 }
@@ -59,6 +65,7 @@ android {
         versionName = "2.0-comercial"
         buildConfigField("String", "PAKAY_EMULATOR_HOST", "\"$emulatorHost\"")
         buildConfigField("String", "PAKAY_TEST_PROJECT_ID", "\"$testProjectId\"")
+        buildConfigField("String", "PAKAY_COMMERCIAL_PROJECT_ID", "\"$commercialProjectId\"")
     }
 
     buildFeatures {

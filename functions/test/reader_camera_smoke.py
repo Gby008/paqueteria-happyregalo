@@ -14,6 +14,7 @@ def main():
     args = parser.parse_args()
     wait_ready()
     adb("install", "-g", str(Path(args.apk).resolve()), timeout=180)
+    adb("shell", "wm", "dismiss-keyguard")
     adb("shell", "am", "start", "-n", PACKAGE + "/com.happyregalo.paqueteria.ReaderCheckActivity")
 
     tap("Código con cámara")
