@@ -140,6 +140,9 @@ test("emulated Firestore rules isolate tenants, reject client mutations and perm
     const admin = env.authenticatedContext("operator", { email_verified: true }).firestore();
     await assertSucceeds(getDoc(doc(owner, path("old"))));
     await assertSucceeds(getDocs(collection(owner, path("old") + "/deliveries")));
+    await assertFails(getDocs(collection(owner, path("suspended") + "/deliveries")));
+    await assertFails(getDocs(collection(owner, path("foreign") + "/deliveries")));
+    await assertFails(getDocs(collection(unverified, path("old") + "/deliveries")));
     await assertFails(getDoc(doc(owner, path("suspended"))));
     await assertFails(getDoc(doc(owner, path("foreign"))));
     await assertFails(getDoc(doc(unverified, path("old"))));

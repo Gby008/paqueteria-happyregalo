@@ -5,6 +5,24 @@ import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.tasks.await
+
+private const val DELIVERY_PAGE_SIZE = 30
+
+internal data class WarehouseDelivery(
+    val id: String,
+    val code: String,
+    val shortCode: String,
+    val location: String,
+    val deliveredAt: Long?,
+)
+
+internal data class WarehouseDeliveryPage(
+    val entries: List<WarehouseDelivery>,
+    val next: DocumentSnapshot?,
+)
 
 class CloudWarehouse(private val establishment: String) {
     private val ref = PakayFirebase.db.collection("establishments").document(establishment)
@@ -26,6 +44,26 @@ class CloudWarehouse(private val establishment: String) {
 
     fun observe(listener: (DocumentSnapshot?, FirebaseFirestoreException?) -> Unit) =
         ref.addSnapshotListener(MetadataChanges.INCLUDE, listener)
+
+    internal suspend fun deliveriesAfter(cursor: DocumentSnapshot?): WarehouseDeliveryPage {
+        val ordered = ref.collection("deliveries").orderBy("deliveredAt", Query.Direction.DESCENDING)
+        val query = if (cursor == null) ordered else ordered.startAfter(cursor)
+        val documents = query.limit((DELIVERY_PAGE_SIZE + 1).toLong()).get(Source.SERVER).await().documents
+        val page = documents.take(DELIVERY_PAGE_SIZE)
+        return WarehouseDeliveryPage(
+            entries = page.map { doc ->
+                val code = doc.getString("shipmentId").orEmpty()
+                WarehouseDelivery(
+                    id = doc.id,
+                    code = code,
+                    shortCode = doc.getString("shortCode")?.takeIf { it.isNotBlank() } ?: shortPackageCode(code),
+                    location = doc.getString("location").orEmpty(),
+                    deliveredAt = doc.getTimestamp("deliveredAt")?.toDate()?.time,
+                )
+            },
+            next = page.lastOrNull()?.takeIf { documents.size > DELIVERY_PAGE_SIZE },
+        )
+    }
 
     private fun encode(config: List<SlotConfig>) =
         config.sortedBy { it.size }.map { mapOf("prefix" to it.prefix, "count" to it.count) }

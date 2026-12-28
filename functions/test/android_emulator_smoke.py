@@ -50,8 +50,12 @@ def wait_node(predicate, description):
     raise RuntimeError(description + ": " + str([n.get("text") for n in last if n.get("text")]))
 
 
+def bounds(node):
+    return tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
+
+
 def center(node):
-    x, y, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+    x, y, x2, y2 = bounds(node)
     adb("shell", "input", "tap", str((x + x2) // 2), str((y + y2) // 2))
 
 
@@ -76,6 +80,63 @@ def hide_keyboard():
     status = adb("shell", "dumpsys", "input_method")
     if re.search(r"m(?:InputShown|IsInputViewShown|ShowRequested)=true", status):
         adb("shell", "input", "keyevent", "4")
+
+
+def scroll_to(text):
+    for _ in range(15):
+        nodes = list(tree().iter("node"))
+        target = next((node for node in nodes if node.get("text") == text), None)
+        if target is not None:
+            return target
+        scroll = next(node for node in nodes if node.get("scrollable") == "true")
+        x1, y1, x2, y2 = bounds(scroll)
+        x = str((x1 + x2) // 2)
+        inset = (y2 - y1) // 10
+        adb("shell", "input", "swipe", x, str(y2 - inset), x, str(y1 + inset), "300")
+    raise RuntimeError("Not found after scrolling through delivery history: " + text)
+
+
+def check_delivery_history():
+    tap("HISTORIAL DE ENTREGAS")
+    label("Todavía no hay entregas registradas.")
+    tap("VOLVER")
+    label("ALMACÉN")
+    tap("VOLVER")
+
+    subprocess.run(["node", str(Path(__file__).with_name("seed_android.js")), "--expired-site"], check=True, timeout=45)
+    tap("ESTABLECIMIENTOS")
+    tap("ACTUALIZAR ESTABLECIMIENTOS")
+    tap("Sede QA caducada")
+    expired = "LICENCIA NO VIGENTE · Puedes localizar y entregar paquetes."
+    label(expired)
+    tap("📦 ENTRADA")
+    label(expired)
+
+    tap("🔎 LOCALIZAR")
+    input_field(0, "ANDROID-TEST-100")
+    hide_keyboard()
+    tap("BUSCAR")
+    label("B01")
+    tap("ENTREGADO")
+    tap("CONFIRMAR")
+    label("HUECO B01 LIBERADO")
+    tap("📍 ALMACÉN")
+    label("0 paquetes")
+    tap("HISTORIAL DE ENTREGAS")
+    label("ANDROID-TEST-100")
+    label("Ubicación B01")
+    center(scroll_to("CARGAR MÁS"))
+    scroll_to("HISTORY-EARLIER-00")
+    tap("VOLVER")
+    label("ALMACÉN")
+    tap("VOLVER")
+
+    tap("ESTABLECIMIENTOS")
+    tap("Android QA")
+    tap("📍 ALMACÉN")
+    label("A01")
+    tap("HISTORIAL DE ENTREGAS")
+    label("Todavía no hay entregas registradas.")
 
 
 def main():
@@ -110,7 +171,8 @@ def main():
     tap("ACEPTAR")
     tap("📍 ALMACÉN")
     label("A01")
-    print("Android: inicio, alta de prueba, entrada por teclado y ubicación sincronizada verificados.")
+    check_delivery_history()
+    print("Android: alta, entrada, licencia caducada, entrega e historial por sede verificados.")
 
 
 if __name__ == "__main__":

@@ -31,7 +31,9 @@ adb reverse tcp:8080 tcp:8080
 adb reverse tcp:5001 tcp:5001
 ```
 
-El flujo de GitHub Actions instala el APK en un Android emulado y comprueba el inicio de sesión, el alta de prueba, la entrada por teclado y la ubicación del paquete.
+El flujo de GitHub Actions instala el APK en un Android emulado y comprueba el alta de prueba, la entrada por teclado, la entrega con licencia caducada y el historial de cada sede.
+
+En **Almacén**, abre **Historial de entregas** para consultar los códigos, las ubicaciones y las fechas de los paquetes entregados en la sede seleccionada. Usa **Cargar más** para ver registros anteriores.
 
 La instalación de pruebas usa `com.happyregalo.paqueteria.comercial.debug`. Abre **PAKAY · Probar lector** para usar la cámara, el OCR y el lector externo con la etiqueta ficticia. Esta pantalla funciona sin iniciar sesión. Tras las comprobaciones, pulsa **Copiar resultados**. La prueba automática usa una cámara virtual y una entrada de teclado simulada. El plazo de licencia se valida en el servidor. Tras caducar se pueden consultar y entregar los paquetes existentes.
 

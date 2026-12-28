@@ -41,6 +41,7 @@ fun CloudWarehouseScreen(establishment: String, establishmentName: String, back:
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var online by remember { mutableStateOf(false) }
+    var inventoryAccessDenied by remember { mutableStateOf(false) }
     var licenseConfirmed by remember { mutableStateOf(false) }
     var suspended by remember { mutableStateOf(false) }
     var expiry by remember { mutableStateOf<Long?>(null) }
@@ -117,13 +118,33 @@ fun CloudWarehouseScreen(establishment: String, establishmentName: String, back:
     DisposableEffect(warehouse) {
         val registration = warehouse.observe { doc, error ->
             online = error == null && doc != null && !doc.metadata.isFromCache && !doc.metadata.hasPendingWrites()
-            if (online && doc != null) cfg = warehouse.config(doc.data)
-            if (error?.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) packages = emptyList()
-            if (online && doc != null) packages = (doc.get("packages") as? Map<*, *>)?.values?.mapNotNull { it as? Map<*, *> } ?: emptyList()
+            if (error?.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                inventoryAccessDenied = true
+                packages = emptyList()
+            }
+            if (online && doc != null) {
+                inventoryAccessDenied = false
+                cfg = warehouse.config(doc.data)
+                packages = (doc.get("packages") as? Map<*, *>)?.values?.mapNotNull { it as? Map<*, *> } ?: emptyList()
+            }
         }
         onDispose { registration.remove() }
     }
-    BackHandler { if (!busy) { if (screen == "home") back() else go(if (screen == "scan") { if (scanMode == "entry") "entry" else if (scanMode == "name") "recipient" else "find" } else "home") } }
+    val historyAvailable = !suspended && !inventoryAccessDenied
+    val returnScreen = if (screen == "history") "store" else "home"
+    BackHandler {
+        if (!busy) {
+            when (screen) {
+                "home" -> back()
+                "scan" -> go(when (scanMode) {
+                    "entry" -> "entry"
+                    "name" -> "recipient"
+                    else -> "find"
+                })
+                else -> go(returnScreen)
+            }
+        }
+    }
     val selected = packages.firstOrNull { id(it) == selectedId }
     MaterialTheme(colorScheme = pakayColors()) {
         Surface(Modifier.fillMaxSize()) {
@@ -217,6 +238,9 @@ fun CloudWarehouseScreen(establishment: String, establishmentName: String, back:
                     "store" -> {
                         Text("ALMACÉN", fontSize = 28.sp)
                         Text("${packages.size} paquetes")
+                        OutlinedButton({ go("history") }, Modifier.fillMaxWidth(), enabled = !busy && historyAvailable) {
+                            Text("HISTORIAL DE ENTREGAS")
+                        }
                         LazyColumn(Modifier.weight(1f)) { items(packages.sortedBy { loc(it) }) { p ->
                             Card(Modifier.fillMaxWidth().padding(4.dp)) {
                                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -232,6 +256,10 @@ fun CloudWarehouseScreen(establishment: String, establishmentName: String, back:
                                 }
                             }
                         } }
+                    }
+                    "history" -> {
+                        if (historyAvailable) DeliveryHistory(warehouse, establishmentName, Modifier.weight(1f))
+                        else Text("El historial no está disponible para esta sede.")
                     }
                     "move" -> {
                         Text("MOVER PAQUETE", fontSize = 28.sp, fontWeight = FontWeight.Bold)
@@ -265,7 +293,7 @@ fun CloudWarehouseScreen(establishment: String, establishmentName: String, back:
                 if (screen != "placed" && message.isNotBlank()) Text(message, color = if (message.startsWith("Operación no")) Color.Red else Green)
                 if (screen != "home") {
                     if (screen in listOf("entry","recipient","size","move")) Spacer(Modifier.weight(1f))
-                    TextButton({ go("home") }, Modifier.fillMaxWidth(), enabled = !busy) { Text("VOLVER") }
+                    TextButton({ go(returnScreen) }, Modifier.fillMaxWidth(), enabled = !busy) { Text("VOLVER") }
                 }
             }
         }
