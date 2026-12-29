@@ -20,8 +20,7 @@ async function start() {
     $("page-description").textContent = "Inicia sesión con la cuenta que quieres eliminar y envía la solicitud desde esta página.";
     $("switch-mode").hidden = true;
     $("pricing").hidden = true;
-    $("deletion-link").href = "/contratar.html";
-    $("deletion-link").textContent = "Volver a mi cuenta";
+    $("deletion-link").hidden = true;
   }
   let returningFromCheckout = mode.get("checkout") === "success";
   let registering = false;
